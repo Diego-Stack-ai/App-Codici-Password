@@ -1,5 +1,14 @@
 # Incarico corrente
 
+<a id="rilascio-1300-incarico-2026-11-28"></a>
+
+## Rilascio ordinario congiunto 1.2.300 — PDF Tessera digitale e Censimento formati Vault
+
+Mandato di Diego del 28/11/2026 (commento delle 13:25 sulla PR #380, ripreso in chat): rilascio ordinario congiunto del PDF della Tessera digitale e del Censimento formati Vault. Claude Code è l'unico scrittore; Codex rivede il commit di rilascio prima del merge. Base `master` `21325b3b66d832ae4bde4dd51923d76eb99b1cc8`; testa della #380 revisionata `e81639dda224999de64c4d05ed64f93aadcf402d` (rimozione di `environment: production` dal job di anteprima), con documentazione, Gitleaks e `validate` verdi.
+
+Autorizzati: confezione e versione 1.2.300 con la procedura ordinaria (snapshot pre-bump, versione canonica, riesame del catalogo guida, derivati offline), commit e push sul ramo della #380, revisioni, merge con testa attesa, CI su `master` e pubblicazione Hosting con i gate di produzione previsti. Se la confezione cambia lo SHA, il nuovo commit e le evidenze vanno riportati per il riesame Codex **prima** dell'integrazione. Esclusi: uso della credenziale di produzione nell'anteprima, migrazioni, modifiche a Rules/Functions, esecuzione del censimento su dati reali. La prova fisica su Safari iPhone resta aperta. Dopo il deploy vanno documentati versione, SHA, run e verifica pubblica. [Esiti](../evidenze/COLLAUDI.md#rilascio-1300-verifiche-2026-11-28), [stato](STATO.md#rilascio-1300-stato-2026-11-28).
+
+
 <a id="tessera-digitale-pdf-2026-11-28"></a>
 
 ## Tessera digitale — Scarica PDF e Condividi PDF, solo preparazione

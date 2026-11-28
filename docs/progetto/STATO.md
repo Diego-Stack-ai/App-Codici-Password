@@ -2,6 +2,15 @@
 
 <a id="stato-corrente"></a>
 
+<a id="rilascio-1300-stato-2026-11-28"></a>
+
+## APP 1.2.300 — candidata di confezione, non distribuita
+
+Produzione resta **1.2.299**. Su [mandato di Diego](INCARICO_CORRENTE.md#rilascio-1300-incarico-2026-11-28) è confezionata la 1.2.300, che porta insieme il **PDF della Tessera digitale** (issue #379, PR #380) e il **Censimento formati Vault** (PR #374 e #375, già in `master` e non distribuito). Il diff pubblico fra la produzione (`560f3f55`) e `master` contiene soltanto il censimento (8 file); la #380 aggiunge il PDF. Il bump cambia soltanto le stringhe di versione: dopo la normalizzazione i 376 file pubblici non hanno differenze funzionali rispetto allo snapshot pre-bump. [Esiti e limiti](../evidenze/COLLAUDI.md#rilascio-1300-verifiche-2026-11-28).
+
+Merge, CI su `master`, Hosting e verifica pubblica attendono il riesame Codex sullo SHA di confezione, il verde della CI e il gate di produzione. La prova fisica del PDF su Safari iPhone resta **aperta**; il censimento non è stato eseguito su dati reali; nessuna migrazione, modifica a Rules/Functions o uso della credenziale di produzione nell'anteprima.
+
+
 <a id="tessera-digitale-pdf-2026-11-28"></a>
 
 ## Tessera digitale in PDF — PR in bozza, non distribuita

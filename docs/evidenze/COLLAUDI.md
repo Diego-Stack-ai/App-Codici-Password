@@ -1,5 +1,18 @@
 # Collaudi
 
+<a id="rilascio-1300-verifiche-2026-11-28"></a>
+
+## 28/11/2026 — Rilascio 1.2.300: confezione e verifiche locali
+
+Candidata di confezione, **non distribuita**. Base `master` `21325b3b`, testa della #380 `e81639dd` prima del commit di confezione. Mandato: [INCARICO_CORRENTE](../progetto/INCARICO_CORRENTE.md#rilascio-1300-incarico-2026-11-28).
+
+- **Contenuto.** Diff pubblico produzione (`560f3f55`, 1.2.299) → `master`: 8 file, +700/−9, tutti del Censimento formati Vault (voce in Impostazioni, quattro moduli, traduzioni, `offline-assets.js`). La #380 aggiunge il PDF della Tessera digitale (modello, generatore, pannello nel Profilo, traduzioni, due voci in `offline-assets.js`). I test del PDF usano dati sintetici e bloccano le richieste esterne; il censimento **non** è stato eseguito su dati reali.
+- **Versione.** `npm run version:patch`: 1.2.299 → 1.2.300, 311 riferimenti asset uniformati in 114 file applicativi; `version:check` coerente. Il catalogo della guida resta a contenuto 16 con `reviewedAppVersion` 1.2.300: il contenuto del catalogo non è stato modificato in questa confezione e le due funzioni nuove (Tessera in PDF, Censimento) **non sono descritte nella guida in app**; resta un residuo per il lotto delle lingue e della guida.
+- **Snapshot pre-bump.** 376 file pubblici copiati prima del bump e confrontati dopo normalizzazione delle stringhe di versione: **0 differenze funzionali**, nessun file aggiunto o rimosso dal solo bump.
+- **Verifiche locali sul commit di confezione (tutte verdi):** `test:offline`, `test:performance-budget`, `test:static-references`, `test:js-syntax`, `test:company-pdf` (comprende i test del PDF della Tessera), `test:i18n`, `test:ui-translations`, `test:ui-topology`, `test:page-shells`, `test:html-purity`, `test:css`, `test:lightweight`, `test:profile`, `test:security`, `test:dependencies`, `test:navigation`, `test:data-access`, `test:icons`, `test:guide`, `test:docs`. Fondamenti dell'interfaccia (`test:ui-foundations`): 95/95 nel primo gruppo; nel banco dinamico a 28 contesti un'esecuzione ha dato **un fallimento isolato** (stato selettore allegati UI275-03, Classica/Chiaro/Rosso, fondo della scheda trasparente invece del tono atteso), **non riprodotto** nel rilancio isolato dello stesso file (8/8). Ipotesi di tempistica, non dimostrata: va riverificato nella CI completa e tenuto d'occhio se ricompare. La CI completa della PR resta il riferimento per la suite intera.
+
+**Limiti.** La prova fisica del PDF su **Safari iPhone** (apertura del file, campi e foto, menu nativo Condividi, percorso Scarica) è **aperta**: i test in Chromium non la sostituiscono. Nessuna migrazione, modifica a Rules/Functions, uso della credenziale di produzione nell'anteprima o dato reale. Il collaudo del censimento con Auth e Firestore in emulatore è registrato a parte ([esiti](#censimento-emulatore-2026-11-28)).
+
 <a id="tessera-digitale-pdf-2026-11-28"></a>
 
 ## 28/11/2026 — Tessera digitale in PDF, collaudo sintetico

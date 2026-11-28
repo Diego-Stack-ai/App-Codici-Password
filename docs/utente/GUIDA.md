@@ -1,5 +1,15 @@
 # Guida
 
+<a id="tessera-pdf-censimento-guida-1300"></a>
+
+## Tessera in PDF e Censimento formati Vault — preparati per la 1.2.300
+
+**Non ancora pubblicati**: queste due funzioni sono nella candidata 1.2.300 e non cambiano ciò che usi oggi.
+
+**Tessera in PDF** (Profilo → Tessera digitale). Il pannello crea un PDF con i soli dati che hai selezionato nella tessera, foto compresa se attivata, e lo prepara sul tuo dispositivo. **Prepara PDF**, poi **Scarica PDF** oppure **Condividi PDF**: Condividi è attivo solo dove il browser sa condividere file; altrimenti scarica il file e allegalo dove ti serve. Una volta scaricato o condiviso, il PDF resta fuori dall'app. Se non selezioni nessun dato il PDF non viene creato. Blocco della Vault, cambio di account o uscita dalla pagina cancellano il PDF preparato. La prova su iPhone con Safari non è ancora stata fatta.
+
+**Censimento formati Vault** (Impostazioni). Conta, area per area, in quale formato di cifratura sono salvati i tuoi dati e quale chiave li apre, senza modificarli né inviarli. Parte solo dopo una conferma, può richiedere alcuni minuti e si interrompe se blocchi la Vault o lasci la pagina. Il rapporto contiene solo conteggi e resta sul dispositivo finché non lo scarichi. Serve a preparare un futuro aggiornamento della cifratura, che non è incluso in questa versione.
+
 <a id="scadenze-campi-eliminazione-2026-11-26"></a>
 
 ## Scadenze — comportamento disponibile nella 1.2.299

@@ -1,5 +1,11 @@
 # Decisioni
 
+<a id="rilascio-1300-decisione-2026-11-28"></a>
+
+## 28/11/2026 — rilascio ordinario congiunto di PDF Tessera e Censimento formati Vault
+
+Fonte: Diego, commenti del 28/11/2026 sulla PR #380 e conferma in chat. Dopo il riesame Codex favorevole su `25bf42fc` e la verifica di `e81639dd` (anteprima senza ambiente `production`), si procede con **un solo rilascio ordinario 1.2.300** che comprende il PDF della Tessera digitale e il Censimento formati Vault già presente in `master`. Scelta sul collaudo fisico: l'anteprima con credenziale propria è **sospesa**; il job non riceve la credenziale di produzione, che resta al solo workflow di rilascio. La prova su Safari iPhone resta aperta e distinta dal rilascio. Nessuna migrazione e nessuna esecuzione del censimento su dati reali. [Mandato](INCARICO_CORRENTE.md#rilascio-1300-incarico-2026-11-28), [stato](STATO.md#rilascio-1300-stato-2026-11-28).
+
 <a id="censimento-vault-2026-11-27"></a>
 
 ## Vault — censimento, migrazione e Secret Key (issue #373)

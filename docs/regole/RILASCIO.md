@@ -1,5 +1,11 @@
 # Rilascio
 
+<a id="rilascio-1300-procedura-2026-11-28"></a>
+
+## APP 1.2.300 — confezione, non ancora distribuita
+
+[Ordine diretto](../progetto/INCARICO_CORRENTE.md#rilascio-1300-incarico-2026-11-28): rilascio congiunto di PDF Tessera digitale e Censimento formati Vault. Snapshot pre-bump dei 376 pubblici, versione canonica 300, guida 16/reviewed 300 e derivati offline riesaminati; confronto normalizzato con 0 differenze funzionali dovute al bump. Il nuovo SHA va riportato a Codex prima del merge; poi merge con testa attesa, CI su `master`, validate Hosting con lo stesso sorgente e production protetto con approvazione di Diego, verifica pubblica integrale e ricevuta MD/GitHub senza secondo Hosting. L'anteprima di collaudo non usa la credenziale di produzione. [Esiti](../evidenze/COLLAUDI.md#rilascio-1300-verifiche-2026-11-28).
+
 <a id="rilascio-1299-pubblico-2026-11-26"></a>
 
 ## APP 1.2.299 — Hosting eseguito
