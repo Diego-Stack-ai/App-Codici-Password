@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 
-// PR-C (issue #373): pulizia del materiale locale di sblocco al logout esplicito. Dati sintetici.
+// PR-C (issue #373): pulizia del materiale locale di sblocco al logout esplicito, solo per
+// l'account che esce (riesame Codex 7260718349). Dati sintetici.
 const source = await readFile(new URL('../Frontend/public/assets/js/local-vault-material.js', import.meta.url), 'utf8');
 const {purgeLocalVaultMaterial} = await import('data:text/javascript;base64,' + Buffer.from(source).toString('base64'));
 
@@ -17,44 +18,52 @@ function memoryStorage(entries = {}, {failRemove = []} = {}) {
         keys: () => [...map.keys()].sort()
     };
 }
-const seeded = () => memoryStorage({
+// Due account sullo stesso browser, più impostazioni e marcatori che non c'entrano.
+const twoAccounts = () => memoryStorage({
     codex_vault_envelope_alice: '{"version":2}', codex_vault_verifier_alice: '{"version":2}', codex_vault_secret_alice: '{"version":2}',
     codex_vault_envelope_bob: '{"version":2}', codex_vault_verifier_bob: '{"version":2}', codex_vault_secret_bob: '{"version":2}',
-    codex_vault_secret: 'legacy', theme: 'dark', 'codex_auth_logout_pending:x': '1', codex_offline_hint: 'keep'
+    theme: 'dark', 'codex_auth_logout_pending:x': '1', codex_offline_hint: 'keep'
 });
+const everything = twoAccounts().keys();
 
-test('the leaving account loses envelope, verifier and remembered device; other accounts and settings stay', () => {
-    const storage = seeded();
+test('due account sullo stesso browser: esce alice, il materiale di bob e le impostazioni restano', () => {
+    const storage = twoAccounts();
     const result = purgeLocalVaultMaterial('alice', storage);
-    assert.equal(result.scope, 'account'); assert.deepEqual(result.failed, []);
-    assert.deepEqual(new Set(result.removed), new Set(['envelope', 'verifier', 'remembered-device', 'legacy']));
+    assert.deepEqual(result, {scope: 'account', removed: ['envelope', 'verifier', 'remembered-device'], failed: []});
     assert.deepEqual(storage.keys(), ['codex_auth_logout_pending:x', 'codex_offline_hint', 'codex_vault_envelope_bob',
         'codex_vault_secret_bob', 'codex_vault_verifier_bob', 'theme']);
 });
 
-test('without a known uid the material of every account on this origin is removed, nothing else', () => {
-    const storage = seeded();
-    const result = purgeLocalVaultMaterial(null, storage);
-    assert.equal(result.scope, 'origin');
-    assert.deepEqual(storage.keys(), ['codex_auth_logout_pending:x', 'codex_offline_hint', 'theme']);
+test('uid uscente mancante: nessuna voce rimossa, pulizia per account dichiarata non eseguita', () => {
+    for (const missing of [null, undefined, '']) {
+        const storage = twoAccounts();
+        assert.deepEqual(purgeLocalVaultMaterial(missing, storage), {scope: 'none', removed: [], failed: ['account-unknown']});
+        assert.deepEqual(storage.keys(), everything, 'né alice né bob toccati');
+    }
 });
 
-test('a key that does not go away is reported as failed, not as removed', () => {
-    const storage = seeded();
+test('uid uscente non valido: nessun allargamento della corrispondenza, nessuna voce rimossa', () => {
+    for (const invalid of ['a/b', 'alice*', 'x'.repeat(129), 42, {uid: 'alice'}]) {
+        const storage = twoAccounts();
+        assert.deepEqual(purgeLocalVaultMaterial(invalid, storage), {scope: 'none', removed: [], failed: ['account-unknown']});
+        assert.deepEqual(storage.keys(), everything);
+    }
+});
+
+test('un uid che è prefisso di un altro non tocca l’altro account', () => {
+    const storage = memoryStorage({codex_vault_secret_al: '1', codex_vault_secret_alice: '1'});
+    purgeLocalVaultMaterial('al', storage);
+    assert.deepEqual(storage.keys(), ['codex_vault_secret_alice']);
+});
+
+test('una voce che non si cancella risulta fallita, non rimossa; voci assenti non compaiono', () => {
     const result = purgeLocalVaultMaterial('alice', memoryStorage({codex_vault_secret_alice: 'x', codex_vault_envelope_alice: 'y'},
         {failRemove: ['codex_vault_secret_alice']}));
-    assert.deepEqual(result.failed, ['remembered-device']);
-    assert.deepEqual(result.removed, ['envelope']);
+    assert.deepEqual(result, {scope: 'account', removed: ['envelope'], failed: ['remembered-device']});
 });
 
-test('an unavailable storage is reported and does not throw', () => {
-    const broken = {get length() {throw Error('SecurityError');}};
-    assert.deepEqual(purgeLocalVaultMaterial('alice', broken), {scope: 'account', removed: [], failed: ['storage-unavailable']});
-});
-
-test('uids that could widen the match are treated as unknown, never as a prefix', () => {
-    const storage = seeded();
-    assert.equal(purgeLocalVaultMaterial('', storage).scope, 'origin');
-    const other = seeded();
-    assert.equal(purgeLocalVaultMaterial('a/b', other).scope, 'origin');
+test('storage non disponibile: ogni categoria fallita, nessuna eccezione', () => {
+    const broken = {getItem() {throw Error('SecurityError');}, removeItem() {throw Error('SecurityError');}};
+    assert.deepEqual(purgeLocalVaultMaterial('alice', broken),
+        {scope: 'account', removed: [], failed: ['envelope', 'verifier', 'remembered-device']});
 });

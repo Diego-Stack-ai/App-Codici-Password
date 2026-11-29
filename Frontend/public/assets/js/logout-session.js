@@ -19,8 +19,11 @@ export async function logoutWithCleanup(signOutOperation, redirect = '/login.htm
     // del sign-out. Il blocco della Vault e la chiusura della scheda non passano di qui e lo
     // conservano. Coda offline cifrata e cache Firestore restano: il riepilogo lo dichiara.
     try {
+        // Identità dell'account che esce, letta qui: prima della recinzione e del sign-out.
+        // Se non è disponibile o non è valida, nessuna voce viene rimossa e il riepilogo
+        // riporta la pulizia per account come non eseguita.
         let uid = null;
-        try { uid = auth.currentUser?.uid || null; } catch { /* Ambito: origine. */ }
+        try { uid = auth.currentUser?.uid || null; } catch { /* Identità non disponibile. */ }
         const cleanup = {...purgeLocalVaultMaterial(uid), offlineQueue: 'retained', firestoreCache: 'retained'};
         try { sessionStorage.setItem('codex_logout_cleanup', JSON.stringify(cleanup)); } catch { /* Solo diagnostica. */ }
     } catch { /* La pulizia locale non blocca il logout. */ }

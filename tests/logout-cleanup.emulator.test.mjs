@@ -283,6 +283,31 @@ test('PR-C: logout senza rete, il materiale locale va via lo stesso', {timeout: 
     } finally {await context.close();}
 });
 
+test('PR-C: due account sullo stesso browser, uid uscente non disponibile: blocca, non rimuove nulla, lo dichiara', {timeout: 600000}, async () => {
+    const {a, b} = accounts;
+    const context = await newContext();
+    try {
+        const page = await context.newPage();
+        await login(page, a); await openUnlocked(page, a);
+        await seedRemembered(page, a.uid, {device: true}); await seedRemembered(page, b.uid, {device: true});
+        const before = await vaultKeys(page);
+        assert.equal(before.length, 6);
+        // La sessione Firebase è già terminata prima del logout esplicito: nessuna identità affidabile.
+        const result = await page.evaluate(async () => {
+            const [{logoutWithCleanup}, {signOut}, {auth}] = await Promise.all([import('/assets/js/logout-session.js'),
+                import('/assets/js/vendor/firebase-runtime.js'), import('/assets/js/firebase-config.js?v=1.2.300')]);
+            await signOut(auth);
+            void logoutWithCleanup(async () => {}, null);
+            return {keys: Object.keys(localStorage).filter(key => key.startsWith('codex_vault_')).sort(),
+                summary: JSON.parse(sessionStorage.getItem('codex_logout_cleanup') || 'null'),
+                blocked: document.body.hidden === true || document.body.inert === true || sessionStorage.getItem('codex_explicit_logout') === '1'};
+        });
+        assert.deepEqual(result.keys, before, 'nessun account toccato, né A né B');
+        assert.deepEqual(result.summary, {scope: 'none', removed: [], failed: ['account-unknown'], offlineQueue: 'retained', firestoreCache: 'retained'});
+        assert.equal(result.blocked, true, 'il logout blocca comunque');
+    } finally {await context.close();}
+});
+
 test('nessuna richiesta verso Firebase di produzione', () => {
     assert.equal([...new Set(externalRequests)].some(host => /appcodici-password/.test(host)), false);
 });
