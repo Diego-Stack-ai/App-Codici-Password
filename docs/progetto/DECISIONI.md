@@ -11,6 +11,12 @@ Fonte: Diego in chat, sul progetto di Claude per PR-B e PR-A (issue #373, commen
 3. **Storico della busta:** ultime 5 versioni, ripristino solo con prova di possesso.
 4. **Ordine:** prima la PR-B (revoca), poi la PR-A (busta), ciascuna con mandato, collaudo e pubblicazione separati.
 
+<a id="logout-cache-firestore-2026-11-29"></a>
+
+## 29/11/2026 — Logout: la cache Firestore dell'origine si conserva
+
+Fonte: Diego in chat, sulle opzioni della PR #383 (PR-C, issue #373). Si sceglie l'**opzione A**: il logout esplicito rimuove il materiale di sblocco locale dell'account che esce, ma conserva la cache Firestore dell'origine e la coda offline cifrata. Nessuna scrittura pendente persa, nessun effetto su altri account o schede; sul dispositivo restano solo record già letti in forma cifrata. Restano da verificare che il documento `settings/security` non entri nella cache persistente e che la cache contenga solo valori cifrati. Scartate per ora: B (cancellazione condizionata, rischio sulle scritture pendenti di altri account) e C (nessuna persistenza, perdita dell'offline).
+
 <a id="rilascio-1300-decisione-2026-11-28"></a>
 
 ## 28/11/2026 — rilascio ordinario congiunto di PDF Tessera e Censimento formati Vault

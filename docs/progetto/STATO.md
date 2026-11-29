@@ -8,6 +8,12 @@
 
 Seconda parte del piano Secret Key (issue #373). «Disconnetti tutte le postazioni» registra il confine della revoca; Rules Firestore e Storage e tutte le callable, salvo le esclusioni decise, respingono i token precedenti; l'app esce da sola quando arriva una revoca. Collaudo sintetico in emulatore verde ([esiti](../evidenze/COLLAUDI.md#revoca-globale-2026-11-29)). Nulla è pubblicato: Functions, Rules e Hosting richiedono ordini separati.
 
+<a id="logout-pulizia-locale-2026-11-29"></a>
+
+## Secret Key, PR-C — pulizia al logout in PR in bozza
+
+Primo intervento del piano Secret Key (issue #373). Il logout esplicito rimuove le copie locali di busta e verificatore e il contenitore del dispositivo ricordato dell'account che esce; blocco della Vault e chiusura della scheda le conservano. Coda offline cifrata e cache Firestore restano intatte: la cache dell'origine si conserva per decisione di Diego ([opzione A](DECISIONI.md#logout-cache-firestore-2026-11-29)) ([esiti](../evidenze/COLLAUDI.md#logout-pulizia-locale-2026-11-29)). Nessun deploy.
+
 <a id="rilascio-1300-stato-2026-11-28"></a>
 
 ## APP 1.2.300 — candidata di confezione, non distribuita

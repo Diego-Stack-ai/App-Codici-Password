@@ -2,13 +2,17 @@
 // 1. Costruisce in .codex-tmp un runtime Firebase di test: stesso pacchetto e stesse
 //    funzioni del runtime di produzione, più connectAuthEmulator/connectFirestoreEmulator.
 //    Il file Frontend/public/assets/js/vendor/firebase-runtime.js non viene toccato.
-// 2. Avvia gli emulatori e il test browser tests/vault-format-census.emulator.test.mjs.
+// 2. Avvia gli emulatori e il test browser indicato (predefinito: tests/vault-format-census.emulator.test.mjs;
+//    con --test tests/<nome>.emulator.test.mjs un altro collaudo con lo stesso banco).
 import {build} from 'esbuild';
 import {spawnSync} from 'node:child_process';
 import {mkdirSync, writeFileSync, readFileSync, readdirSync, statSync} from 'node:fs';
 import {resolve, join, delimiter} from 'node:path';
 
 const root = resolve(import.meta.dirname, '..');
+const testArg = process.argv.indexOf('--test');
+const testFile = testArg >= 0 ? process.argv[testArg + 1] : 'tests/vault-format-census.emulator.test.mjs';
+if (!/^tests\/[a-z0-9-]+\.emulator\.test\.mjs$/.test(testFile || '')) throw new Error('INVALID_TEST');
 const scratch = resolve(root, '.codex-tmp/vault-census-emulators');
 mkdirSync(scratch, {recursive: true});
 const jsDir = join(root, 'Frontend/public/assets/js');
@@ -80,7 +84,7 @@ mkdirSync(env.XDG_CONFIG_HOME, {recursive: true});
 // Un progetto demo-* non può raggiungere risorse Firebase reali.
 const result = spawnSync(process.execPath, [join(root, 'node_modules/firebase-tools/lib/bin/firebase.js'),
     'emulators:exec', '--config', config, '--project', 'demo-vault-census', '--only', 'auth,firestore',
-    `${JSON.stringify(process.execPath)} --test --test-concurrency=1 ${JSON.stringify(join(root, 'tests/vault-format-census.emulator.test.mjs'))}`],
+    `${JSON.stringify(process.execPath)} --test --test-concurrency=1 ${JSON.stringify(join(root, testFile))}`],
 {cwd: scratch, env, stdio: 'inherit', shell: false});
 if (result.error) throw result.error;
 process.exit(result.status ?? 1);
