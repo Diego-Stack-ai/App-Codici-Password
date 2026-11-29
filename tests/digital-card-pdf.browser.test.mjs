@@ -47,7 +47,8 @@ const page = `<!doctype html><meta charset="utf-8"><body><div id="root"></div><s
     navigator.canShare = data => Array.isArray(data?.files) && data.files[0]?.type === 'application/pdf';
     navigator.share = async data => {window.__card.shares.push({name: data.files[0].name, title: data.title, size: data.files[0].size,
       activation: navigator.userActivation?.isActive ?? null});
-      if (params.get('cancel') === 'yes') throw new DOMException('cancel', 'AbortError');};
+      if (params.get('cancel') === 'yes') throw new DOMException('cancel', 'AbortError');
+      if (params.get('shareFail') === 'yes') throw new DOMException('denied', 'NotAllowedError');};
   } else {navigator.canShare = undefined; navigator.share = undefined;}
   const photo = params.get('photo') === 'yes';
   const source = {userData: {nome: 'Mario', cognome: 'Rossi', photoURL: '${PHOTO_URL}',
@@ -66,7 +67,7 @@ before(async () => {
 });
 after(async () => {await browser?.close();});
 
-async function open({share = false, photo = false, cf = false, cancel = false, photoFails = false, phone = false} = {}) {
+async function open({share = false, photo = false, cf = false, cancel = false, photoFails = false, phone = false, shareFail = false} = {}) {
     const context = await browser.newContext({acceptDownloads: true, ...(phone ? devices['iPhone 13'] : {})});
     const tab = await context.newPage(), errors = [];
     tab.on('pageerror', error => errors.push(error.message));
@@ -84,7 +85,7 @@ async function open({share = false, photo = false, cf = false, cancel = false, p
         const type = file.endsWith('.js') ? 'text/javascript' : file.endsWith('.ttf') ? 'font/ttf' : 'application/octet-stream';
         return route.fulfill({contentType: type, body: await readFile(file)});
     });
-    const query = new URLSearchParams({share: share ? 'yes' : 'no', photo: photo ? 'yes' : 'no', cf: cf ? 'yes' : 'no', cancel: cancel ? 'yes' : 'no'});
+    const query = new URLSearchParams({share: share ? 'yes' : 'no', photo: photo ? 'yes' : 'no', cf: cf ? 'yes' : 'no', cancel: cancel ? 'yes' : 'no', shareFail: shareFail ? 'yes' : 'no'});
     await tab.goto(`${origin}/card.html?${query}`);
     await tab.waitForFunction(() => window.__card?.ready === true);
     return {context, tab, errors};
@@ -175,6 +176,33 @@ test('on a phone without file sharing Download stays the way to get the PDF', as
         assert.equal(await button(tab, 'digital_card_pdf_download').isVisible(), true);
         await prepare(tab, 'digital_card_pdf_ready_download');
         await downloaded(tab);
+    } finally {await context.close();}
+});
+
+test('telefono: se Condividi fallisce, Scarica ricompare e scarica il PDF già preparato', async () => {
+    const {context, tab, errors} = await open({share: true, phone: true, shareFail: true});
+    try {
+        await prepare(tab, 'digital_card_pdf_ready_share_only');
+        assert.equal(await button(tab, 'digital_card_pdf_download').isVisible(), false);
+        await button(tab, 'digital_card_pdf_share').tap();
+        await tab.waitForFunction(() => /^digital_card_pdf_unavailable/.test(document.querySelector('[data-digital-card-pdf] [role=status]')?.textContent || ''));
+        assert.equal(await tab.evaluate(() => window.__card.shares.length), 1, 'canShare accetta il file, share rifiuta');
+        assert.equal(await button(tab, 'digital_card_pdf_download').isVisible(), true);
+        assert.equal(await button(tab, 'digital_card_pdf_download').isDisabled(), false);
+        const {bytes, text} = await downloaded(tab);
+        assert.ok(bytes.length > 1000); assert.match(text, /Mario Rossi/);
+        assert.deepEqual(errors, []);
+    } finally {await context.close();}
+});
+
+test('telefono: se l’utente annulla il menu di condivisione, Scarica resta nascosto e il PDF resta pronto', async () => {
+    const {context, tab} = await open({share: true, phone: true, cancel: true});
+    try {
+        await prepare(tab, 'digital_card_pdf_ready_share_only');
+        await button(tab, 'digital_card_pdf_share').tap();
+        await tab.waitForFunction(() => document.querySelector('[data-digital-card-pdf] [role=status]')?.textContent === 'digital_card_pdf_share_cancelled');
+        assert.equal(await button(tab, 'digital_card_pdf_download').isVisible(), false);
+        assert.equal(await button(tab, 'digital_card_pdf_share').isDisabled(), false, 'si può condividere di nuovo');
     } finally {await context.close();}
 });
 

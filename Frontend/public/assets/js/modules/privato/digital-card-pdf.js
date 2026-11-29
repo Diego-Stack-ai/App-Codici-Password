@@ -110,9 +110,15 @@ export function mountDigitalCardPdf(root, {getSource, events = window, getUser =
     const act = action => {
         try {
             check(); if (!bytes) return;
+            const prepared = bytes;
             // Nessun await prima dell'API nativa: Safari richiede il gesto di questo clic.
             Promise.resolve(action(bytes)).catch(error => {
-                if (!disposed) show(error?.name === 'AbortError' ? 'digital_card_pdf_share_cancelled' : 'digital_card_pdf_unavailable', error?.name === 'AbortError' ? null : error);
+                if (disposed) return;
+                if (error?.name === 'AbortError') {show('digital_card_pdf_share_cancelled'); return;}
+                // Condivisione fallita (non annullata): se il PDF preparato è ancora quello valido,
+                // Scarica ricompare come ripiego anche sul telefono (riesame Codex sulla #382).
+                if (action === actions.share && bytes && bytes === prepared) {save.hidden = false; save.disabled = false;}
+                show('digital_card_pdf_unavailable', error);
             });
         } catch (error) {
             if (disposed) return;
