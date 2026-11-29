@@ -33,7 +33,7 @@ export const REAL_FILES = [
 const stubs = {
     'assets/js/firebase-config.js': `export const auth = {currentUser: {uid: 'collaudo-sintetico'}};\n`,
     'assets/js/vendor/firebase-runtime.js': `export function onAuthStateChanged(_auth, callback) {callback({uid: 'collaudo-sintetico'}); return () => {};}\n`,
-    'assets/js/modules/core/security-manager.js': `export function isVaultUnlocked() {return true;}\n`,
+    'assets/js/modules/core/security-manager.js': `export function isVaultUnlocked() {return true;}\nexport async function ensureVaultKeyMaterial() {return 'collaudo';}\n`,
     // Come nell'app: l'azione nativa parte nello stesso clic, senza attese.
     'assets/js/modules/core/vault-frame-client.js': `export function executeFrameNativeAction(target, action) {return action(target.snapshotBytes);}\n`,
     'assets/js/translations.js': `import {profileCatalogs} from './translations/profile.js';

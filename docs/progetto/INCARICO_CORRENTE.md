@@ -1,5 +1,13 @@
 # Incarico corrente
 
+<a id="tessera-pdf-iphone-2026-11-29"></a>
+
+## Tessera digitale in PDF su iPhone — diagnosi e correzione, solo preparazione
+
+Issue #381 del 29/11/2026 (riscontro fisico di Diego sulla 1.2.300: su iPhone Prepara PDF fa sparire il riquadro); Diego conferma in chat la diagnosi. Claude Code è l'unico scrittore; Codex rivede. Base `master` `97cb8a5876351e55fd398e0e2d558852dce4a924`. Il perimetro è il pannello PDF della Tessera: sblocco normale a Prepara, controlli di sessione invariati, attivazione utente per la condivisione invariata, test di regressione. [Esiti e limiti](../evidenze/COLLAUDI.md#tessera-pdf-iphone-2026-11-29).
+
+Autorizzati: ramo `claude/`, commit, push e PR in bozza. Esclusi: merge, versione, deploy e dati reali.
+
 <a id="rilascio-1300-incarico-2026-11-28"></a>
 
 ## Rilascio ordinario congiunto 1.2.300 — PDF Tessera digitale e Censimento formati Vault

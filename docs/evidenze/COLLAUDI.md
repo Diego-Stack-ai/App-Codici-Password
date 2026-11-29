@@ -1,5 +1,19 @@
 # Collaudi
 
+<a id="tessera-pdf-iphone-2026-11-29"></a>
+
+## 29/11/2026 — Tessera digitale in PDF su iPhone (issue #381)
+
+Base `97cb8a58`. Solo dati sintetici, Auth e Firestore in emulatore (progetto `demo-vault-census`), nessuna rete esterna raggiunta.
+
+- **Diagnosi.** Percorso reale: login, cornice `app.html`, profilo nella cornice, sblocco con la Master sintetica, Prepara PDF. Con il pannello strumentato, in Chromium desktop e con un iPhone emulato il PDF si prepara: l'unica rimozione registrata è il ridisegno della Tessera al caricamento, che rimonta il pannello. Il difetto fisico non si riproduce; WebKit non è installato nel banco.
+- **Causa più probabile, dal codice.** Il pannello della Tessera non chiama lo sblocco normale. A Prepara verifica soltanto lo stato locale del documento figlio (`isVaultUnlocked`: lease, permesso e visibilità della cornice). Se quello stato non è valido al tocco, si rimuove in silenzio. La scheda aziendale chiama invece `ensureUnlocked()` prima di preparare (`company-summary-panel.js`), che nella cornice rinnova chiave, permesso e lease.
+- **Correzione.** Prepara passa da `ensureVaultKeyMaterial()`. Un blocco azzera i byte, disattiva Scarica e Condividi e mostra «Vault bloccata»; un errore mostra il messaggio con un codice breve non sensibile, per esempio `FRAME_TIMEOUT`. Logout, cambio account e uscita dalla pagina rimuovono ancora il riquadro; nella cornice un blocco reale scarta l'intero documento del profilo. Scarica e Condividi restano senza attese prima dell'API nativa.
+- **Regressione.** `tests/digital-card-pdf.browser.test.mjs`: lo stato locale non valido al tocco viene rinnovato dallo sblocco normale e il PDF si prepara. Sul codice di `master` lo stesso test fallisce perché il riquadro sparisce. Gli altri casi coperti: Vault bloccata con sblocco annullato, blocco dopo la preparazione, blocco tra preparazione e tocco, logout, cambio account e `pagehide`.
+- **Cornice reale in emulatore.** `tests/digital-card-pdf.emulator.test.mjs` (`npm run test:digital-card-pdf-emulators`), desktop e iPhone emulato: Prepara produce il PDF; Scarica passa dalla conferma sensibile della cornice (Master, poi conferma) e scarica `tessera-digitale.pdf`; il blocco reale scarta il documento del profilo.
+- **Limiti.** Chromium non è Safari. La chiusura della #381 richiede la prova fisica su iPhone. Se il difetto persiste, il messaggio sotto i pulsanti ora indica il codice della causa.
+
+
 <a id="rilascio-1300-verifiche-2026-11-28"></a>
 
 ## 28/11/2026 — Rilascio 1.2.300: confezione e verifiche locali
