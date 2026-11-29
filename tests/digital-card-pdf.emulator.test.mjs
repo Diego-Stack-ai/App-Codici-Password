@@ -162,6 +162,14 @@ for (const device of ['desktop', 'iphone']) {
             }
             await waitStatus(child, /^PDF pronto/);
             assert.equal(await child.locator('[data-digital-card-pdf]').count(), 1);
+            // Ridisegno della Tessera con gli stessi dati (cambio di linguetta, come il caricamento
+            // dei widget): il PDF preparato resta, il riquadro non viene sostituito.
+            await child.locator('[data-profile-tab-target="addresses"]').click();
+            await child.locator('[data-profile-tab-target="digital-card"]').click();
+            await child.waitForTimeout(500);
+            assert.match(await statusOf(child), /^PDF pronto/);
+            assert.equal(await child.getByRole('button', {name: 'Scarica PDF'}).isDisabled(), false);
+            assert.equal(await child.locator('[data-digital-card-pdf]').count(), 1);
             // Nella cornice Scarica è un'azione sensibile: il contenitore chiede la Master, poi il
             // documento figlio mostra la conferma e il download parte da quel nuovo clic.
             await child.getByRole('button', {name: 'Scarica PDF'}).click();

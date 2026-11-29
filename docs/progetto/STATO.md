@@ -6,7 +6,7 @@
 
 ## Tessera PDF su iPhone — correzione in PR in bozza
 
-Su iPhone, nella 1.2.300 pubblicata (deploy 46241822781), Prepara PDF fa sparire il riquadro della Tessera (issue #381); su PC funziona. In Chromium, desktop e iPhone emulato, il difetto non si riproduce; WebKit non è disponibile nel banco. La correzione in PR in bozza fa passare Prepara dallo sblocco normale, come la scheda aziendale, e mostra la causa invece di rimuovere il riquadro in silenzio ([esiti](../evidenze/COLLAUDI.md#tessera-pdf-iphone-2026-11-29)). La prova fisica su Safari iPhone decide la chiusura.
+Su iPhone, nella 1.2.300 pubblicata (deploy 46241822781), Prepara PDF fa sparire il riquadro della Tessera (issue #381); su PC funziona. In Chromium, desktop e iPhone emulato, il difetto non si riproduce; WebKit non è disponibile nel banco. La correzione in PR in bozza fa passare Prepara dallo sblocco normale, come la scheda aziendale, mostra la causa invece di rimuovere il riquadro in silenzio e conserva il riquadro quando la Tessera viene ridisegnata con gli stessi dati ([esiti](../evidenze/COLLAUDI.md#tessera-pdf-iphone-2026-11-29)). La prova fisica su Safari iPhone decide la chiusura.
 
 <a id="rilascio-1300-stato-2026-11-28"></a>
 

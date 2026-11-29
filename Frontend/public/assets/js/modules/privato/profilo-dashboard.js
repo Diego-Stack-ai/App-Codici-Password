@@ -123,7 +123,7 @@ function qrChoice(label, checked, onChange, warning = '') {
     ]);
 }
 
-let disposeCardPdf = null, cardPdfGeneration = 0;
+let disposeCardPdf = null, cardPdfGeneration = 0, cardPdfRoot = null, cardPdfKey = null;
 
 // Stessa sorgente della vCard della Tessera (getProfileVCard): dati del profilo con la
 // foto mostrata, scelte della Tessera, contatti e campi personalizzati.
@@ -145,11 +145,23 @@ function mountCardPdf(previewSection) {
     }).catch(error => console.warn('[CARD PDF] Modulo non disponibile.', error?.message));
 }
 
+// Il riquadro PDF sopravvive ai ridisegni della Tessera (caricamento dei widget, cambio di
+// linguetta) finché i dati che entrerebbero nel PDF restano identici (issue #381). Cambiata la
+// selezione o i dati, il PDF preparato viene azzerato e il riquadro rimontato.
+function cardPdfRootFor() {
+    let key = null;
+    try { key = JSON.stringify(cardPdfSource()); } catch { key = null; }
+    if (key && key === cardPdfKey && cardPdfRoot?.querySelector('[data-digital-card-pdf]') && disposeCardPdf) return cardPdfRoot;
+    disposeCardPdf?.(); disposeCardPdf = null; cardPdfGeneration++;
+    cardPdfKey = key;
+    cardPdfRoot = createElement('div', { className: 'digital-card-pdf-root' });
+    mountCardPdf(cardPdfRoot);
+    return cardPdfRoot;
+}
+
 export function renderDigitalCard() {
     const container = document.getElementById('profile-digital-card');
     if (!container || !_getState) return;
-    // Ogni ridisegno (anche per una selezione cambiata) azzera il PDF eventualmente preparato.
-    disposeCardPdf?.(); disposeCardPdf = null; cardPdfGeneration++;
     const state = _getState();
     const vcardSize = new TextEncoder().encode(_callbacks.getQRPayload?.() || _callbacks.getVCard()).length;
     const capacityWarning = vcardSize > 1200;
@@ -168,7 +180,7 @@ export function renderDigitalCard() {
                 value => _callbacks.setWidgetFieldQr(widget.id, field.id, value))))
     ];
     const qrWrapper = document.querySelector('.qr-code-wrapper');
-    const pdfRoot = createElement('div', { className: 'digital-card-pdf-root' });
+    const pdfRoot = cardPdfRootFor();
     setChildren(container, [
         createElement('div', { className: 'digital-card-layout' }, [
             createElement('section', { className: 'form-card digital-card-preview' }, [
@@ -193,5 +205,4 @@ export function renderDigitalCard() {
             ])
         ])
     ]);
-    mountCardPdf(pdfRoot);
 }
