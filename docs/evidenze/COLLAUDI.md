@@ -22,10 +22,16 @@ Base `97cb8a58`. Solo dati sintetici: emulatori di Firestore e Storage, Function
   - esclusione esplicita: `recoverMfaWithCode` e `revokeAllSessions` vengono eseguite anche quando la richiesta porta una sessione revocata;
   - audit statico: tutte le 33 callable dirette, più le 3 dei moduli di recupero, passano dal controllo, tranne esattamente le due escluse.
 - **App** (`tests/session-revocation-watch.test.mjs`, in `test:security`, 5/5): l'ascolto di `sessionRevocations` avvia il logout una sola volta se la revoca è successiva al login, ignora le revoche precedenti e valuta la revoca arrivata prima dell'orario di login.
-- **Limiti.** Non provati in questo passo:
-  - la callable reale in emulatore Functions;
-  - lo scarto delle scritture Firestore in cache da parte di un dispositivo revocato e il ritorno online;
-  - il comportamento su dispositivi fisici.
+- **Functions reali in emulatore** (mandato 7261612252; `npm run test:revocation-functions-emulators`, cioè `scripts/run-functions-emulator-local.mjs --revocation` con Auth, Firestore e Functions, progetto `demo-codici-password`): 12 passi verdi con due client sintetici dello stesso utente.
+  - prima della revoca una callable protetta risponde con il proprio errore di dati, non di sessione, e il profilo è leggibile;
+  - `revokeAllSessions` reale da un secondo login: confine salvato uguale a `tokensValidAfterTime`;
+  - nuovo tentativo dalla sessione revocata: «già revocata», confine e Auth invariati;
+  - token precedente: callable protetta respinta con `session-revoked`, lettura Firestore 403;
+  - recupero MFA con sessione revocata: risponde con il proprio controllo dei dati, senza blocco di sessione;
+  - **scrittura in attesa** del client revocato, rimasto offline: al ritorno online è respinta (`permission-denied`) e il server non la contiene; **la copia locale** viene annullata dal SDK;
+  - nuovo login: callable e lettura accettate; un client aperto dopo la revoca scrive normalmente.
+  - In questo container l'emulatore delle Functions richiede il preload `scripts/storage-emulator-loopback-dispatcher.cjs` (`NODE_OPTIONS`, `STORAGE_EMULATOR_LOOPBACK_DIRECT=1`), già usato dai test di Storage, perché il proxy di rete blocca le chiamate verso l'emulatore.
+- **Limiti.** Dispositivi fisici non provati. La coda offline cifrata (`codex-offline-queue-<uid>`) non è esercitata in questo collaudo: si prova la sola cache Firestore.
 
 <a id="logout-pulizia-locale-2026-11-29"></a>
 

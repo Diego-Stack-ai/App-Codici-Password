@@ -5,7 +5,7 @@ import {resolve} from 'node:path';
 // Generated isolated fixture: copy runtime JS/package only, never .env or real secrets.
 // Default smoke creates no scadenze/invites/devices. Browser fixtures use only
 // demo identities and contain no delivery recipients or device tokens.
-const modes = new Set(['--vault-browser', '--vault-accounts', '--mfa-session-probe']);
+const modes = new Set(['--vault-browser', '--vault-accounts', '--mfa-session-probe', '--revocation']);
 if (process.argv.length > 3 || process.argv.slice(2).some(arg => !modes.has(arg))) throw new Error('INVALID_ARGUMENT');
 const root = resolve(import.meta.dirname, '..');
 const browser = process.argv.includes('--vault-browser');
@@ -37,7 +37,8 @@ const result = spawnSync(process.execPath, [resolve(root, 'node_modules/firebase
   '--only', 'auth,firestore,functions',
   browser ? `${JSON.stringify(process.execPath)} ${JSON.stringify(resolve(root, 'experiments/persistent-vault-shell/emulator-browser.mjs'))} --real-functions --test` : `${JSON.stringify(process.execPath)} ${JSON.stringify(resolve(root, process.argv.includes('--vault-accounts')
     ? 'scripts/test-vault-account-functions-emulator.mjs' : process.argv.includes('--mfa-session-probe')
-      ? 'scripts/test-mfa-session-emulator.mjs' : 'scripts/test-functions-emulator.mjs'))}`],
+      ? 'scripts/test-mfa-session-emulator.mjs' : process.argv.includes('--revocation')
+        ? 'scripts/test-revocation-functions-emulator.mjs' : 'scripts/test-functions-emulator.mjs'))}`],
 {cwd: root, env, stdio: 'inherit', shell: false});
 if (result.error) throw result.error;
 process.exitCode = result.status ?? 1;

@@ -100,6 +100,7 @@
     "test:js-syntax": "node scripts/audit-js-syntax.mjs",
     "test:crypto": "node --test tests/crypto-utils.test.mjs tests/vault-format-census.test.mjs tests/vault-format-census.browser.test.mjs tests/local-vault-material.test.mjs",
     "test:vault-census-emulators": "node scripts/run-vault-census-emulators.mjs",
+    "test:revocation-functions-emulators": "node scripts/run-functions-emulator-local.mjs --revocation",
     "test:logout-cleanup-emulators": "node scripts/run-vault-census-emulators.mjs --test tests/logout-cleanup.emulator.test.mjs",
     "test:attachments": "node --test tests/attachment-content-policy.test.mjs tests/attachment-security.test.mjs tests/account-attachment-delete.test.mjs tests/legacy-attachment-opening.test.mjs tests/device-cache-residues.test.mjs tests/attachment-removal-residues.test.mjs tests/company-hard-delete-residues.test.mjs tests/shared-copies-purge.test.mjs tests/image-crop-editor.test.mjs tests/card-attachment-capture.test.mjs",
     "test:portable-archive": "node --test tests/portable-archive.test.mjs",
