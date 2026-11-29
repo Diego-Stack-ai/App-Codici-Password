@@ -5,7 +5,7 @@ import {existsSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {deflateSync} from 'node:zlib';
-import {chromium} from 'playwright';
+import {chromium, devices} from 'playwright';
 import {PDFDocument, PDFName} from 'pdf-lib';
 import {extractPdfText} from './pdf-text.mjs';
 
@@ -66,8 +66,8 @@ before(async () => {
 });
 after(async () => {await browser?.close();});
 
-async function open({share = false, photo = false, cf = false, cancel = false, photoFails = false} = {}) {
-    const context = await browser.newContext({acceptDownloads: true});
+async function open({share = false, photo = false, cf = false, cancel = false, photoFails = false, phone = false} = {}) {
+    const context = await browser.newContext({acceptDownloads: true, ...(phone ? devices['iPhone 13'] : {})});
     const tab = await context.newPage(), errors = [];
     tab.on('pageerror', error => errors.push(error.message));
     await context.route('**/*', async route => {
@@ -154,6 +154,27 @@ test('native share receives the PDF file inside the click gesture, download stay
         assert.equal(await button(tab, 'digital_card_pdf_download').isDisabled(), false);
         await downloaded(tab);
         assert.deepEqual(errors, []);
+    } finally {await context.close();}
+});
+
+test('on a phone that shares files only Share is shown, and it offers saving the PDF', async () => {
+    const {context, tab, errors} = await open({share: true, phone: true});
+    try {
+        assert.equal(await button(tab, 'digital_card_pdf_download').isVisible(), false);
+        await prepare(tab, 'digital_card_pdf_ready_share_only');
+        await button(tab, 'digital_card_pdf_share').tap();
+        await tab.waitForFunction(() => window.__card.shares.length === 1);
+        assert.equal(await button(tab, 'digital_card_pdf_download').isVisible(), false);
+        assert.deepEqual(errors, []);
+    } finally {await context.close();}
+});
+
+test('on a phone without file sharing Download stays the way to get the PDF', async () => {
+    const {context, tab} = await open({phone: true});
+    try {
+        assert.equal(await button(tab, 'digital_card_pdf_download').isVisible(), true);
+        await prepare(tab, 'digital_card_pdf_ready_download');
+        await downloaded(tab);
     } finally {await context.close();}
 });
 

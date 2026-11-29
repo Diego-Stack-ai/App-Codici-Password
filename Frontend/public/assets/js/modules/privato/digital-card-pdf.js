@@ -18,6 +18,7 @@ import {t} from '../../translations.js';
 export function mountDigitalCardPdf(root, {getSource, events = window, getUser = () => auth.currentUser,
     subscribeAuth = callback => onAuthStateChanged(auth, callback), isUnlocked = isVaultUnlocked,
     ensureUnlocked = () => ensureVaultKeyMaterial(), createActions = createCompanyPdfActions,
+    isPhone = () => Boolean(globalThis.matchMedia?.('(pointer: coarse)').matches),
     loadPhoto = loadContactPhoto, encodePhoto = encodeContactPhoto,
     nativeAction = (bytes, action) => executeFrameNativeAction({scope: 'profile-pdf', snapshotBytes: bytes}, action)}) {
     const uid = getUser()?.uid, abort = new AbortController();
@@ -49,6 +50,12 @@ export function mountDigitalCardPdf(root, {getSource, events = window, getUser =
     };
     const actions = createActions({assertActive: check, nativeAction, fileName: 'tessera-digitale.pdf',
         shareTitle: 'Tessera digitale', generatorName: 'generateDigitalCardPdf'});
+    // Sul telefono che condivide file resta solo Condividi, che offre anche «Salva su File»
+    // (decisione di Diego del 29/11/2026): Scarica salverebbe senza indicare dove.
+    // Dove la condivisione di file manca, resta solo Scarica; sul PC restano entrambi.
+    let shareOnly = false;
+    try {shareOnly = isPhone() && actions.canShare(new Uint8Array([0x25, 0x50, 0x44, 0x46]));} catch {shareOnly = false;}
+    save.hidden = shareOnly;
     events.addEventListener('pagehide', dispose, {signal: abort.signal});
     events.addEventListener('private-auth-blocked', dispose, {signal: abort.signal});
     events.addEventListener('vault-session-locked', lockedNow, {signal: abort.signal});
@@ -83,8 +90,11 @@ export function mountDigitalCardPdf(root, {getSource, events = window, getUser =
             generated = await actions.generate(model); live(); check();
             if (!(generated instanceof Uint8Array) || !generated.length || generated.length > 10000000) throw Error('INVALID_PDF');
             bytes = generated; generated = null;
-            save.disabled = false; send.disabled = !actions.canShare(bytes);
-            show(send.disabled ? 'digital_card_pdf_ready_download' : 'digital_card_pdf_ready_share');
+            send.disabled = !actions.canShare(bytes);
+            // Se la condivisione non accetta questo file, Scarica torna disponibile come ripiego.
+            if (send.disabled) save.hidden = false;
+            save.disabled = false;
+            show(send.disabled ? 'digital_card_pdf_ready_download' : save.hidden ? 'digital_card_pdf_ready_share_only' : 'digital_card_pdf_ready_share');
         } catch (error) {
             generated?.fill?.(0);
             if (!disposed && current === attempt) {
