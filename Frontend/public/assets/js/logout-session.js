@@ -1,5 +1,7 @@
 import {navigateDocument, beginFrameLogout} from './frame-navigation.js';
 import { clearVaultSession } from './modules/core/vault-session.js';
+import { purgeLocalVaultMaterial } from './local-vault-material.js';
+import { auth } from './firebase-config.js?v=1.2.300';
 import './auth-session-fence.js';
 
 const requestingDocument = document;
@@ -12,6 +14,16 @@ export async function logoutWithCleanup(signOutOperation, redirect = '/login.htm
     window.dispatchEvent(new Event('private-auth-blocked'));
     try { clearVaultSession(); } catch { /* RAM and presentation are already locked. */ }
     try { sessionStorage.setItem('codex_explicit_logout', '1'); } catch { /* Redirect still required. */ }
+    // Logout esplicito: via anche il materiale di sblocco ricordato dell'account che esce
+    // (copie di busta e verificatore, dispositivo ricordato), dopo il blocco sincrono e prima
+    // del sign-out. Il blocco della Vault e la chiusura della scheda non passano di qui e lo
+    // conservano. Coda offline cifrata e cache Firestore restano: il riepilogo lo dichiara.
+    try {
+        let uid = null;
+        try { uid = auth.currentUser?.uid || null; } catch { /* Ambito: origine. */ }
+        const cleanup = {...purgeLocalVaultMaterial(uid), offlineQueue: 'retained', firestoreCache: 'retained'};
+        try { sessionStorage.setItem('codex_logout_cleanup', JSON.stringify(cleanup)); } catch { /* Solo diagnostica. */ }
+    } catch { /* La pulizia locale non blocca il logout. */ }
     let timer;
     try {
         // Even a failed SDK signOut leaves a durable deny for fresh/other tabs.

@@ -1,5 +1,24 @@
 # Collaudi
 
+<a id="logout-pulizia-locale-2026-11-29"></a>
+
+## 29/11/2026 — Secret Key, PR-C: pulizia locale al logout
+
+Base `97cb8a58`. Due account sintetici, Auth e Firestore in emulatore (`demo-vault-census`), nessuna rete esterna raggiunta.
+
+- **Modifica.** `logoutWithCleanup` (`logout-session.js`) mantiene l'ordine esistente: blocco locale prima del sign-out Firebase. Dopo lo svuotamento della sessione in RAM, `purgeLocalVaultMaterial` (`local-vault-material.js`) rimuove per l'uid che esce `codex_vault_envelope_`, `codex_vault_verifier_` e `codex_vault_secret_` (dispositivo ricordato), più la vecchia chiave `codex_vault_secret`. Senza uid noto rimuove queste sole voci per ogni account dell'origine. Il riepilogo in `sessionStorage` (`codex_logout_cleanup`, senza uid né valori) dichiara categorie rimosse, fallite e `offlineQueue`/`firestoreCache: retained`.
+- **Unità** (`tests/local-vault-material.test.mjs`, in `test:crypto`): resta il materiale di altri account e delle impostazioni; una voce non rimossa risulta fallita, non rimossa; storage indisponibile segnalato senza eccezioni; un uid non valido non allarga la corrispondenza.
+- **Emulatore** (`tests/logout-cleanup.emulator.test.mjs`, `npm run test:logout-cleanup-emulators`, login e sblocco reali):
+  - una scheda: il blocco della Vault e la chiusura di un'altra scheda conservano il materiale; il logout lo rimuove; l'operazione offline pendente resta nella coda dell'uid;
+  - due schede: il logout in una rimuove il materiale condiviso e l'altra non risulta più sbloccata;
+  - cambio account: dopo il logout di A e il login di B c'è solo il materiale di B, la coda di A è intatta e B non ne ha una; nuovo login di A: Vault aperta e coda presente;
+  - senza rete: il materiale va via lo stesso e il riepilogo non riporta errori.
+- **Limiti.**
+  - Le copie di busta e verificatore sono seminate con valori sintetici: nel banco, lo sblocco standalone da Impostazioni non le ha scritte (traccia su `Storage.setItem`), mentre il codice le scrive in `loadVaultEnvelope`, `verifyMasterPassword` e `changeMasterPassword`. Il percorso che le crea va chiarito.
+  - La cache Firestore dell'origine resta dopo il logout (1 database); nel flusso provato non conteneva il documento con la busta. Le opzioni sulla sua cancellazione sono nella PR.
+  - La coda offline resta cifrata per uid: la pulizia non la tocca.
+
+
 <a id="rilascio-1300-verifiche-2026-11-28"></a>
 
 ## 28/11/2026 — Rilascio 1.2.300: confezione e verifiche locali

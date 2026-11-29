@@ -76,6 +76,7 @@ self.__OFFLINE_ASSETS = [
   "assets/js/guide.js",
   "assets/js/home-bootstrap.js",
   "assets/js/inactivity-timer.js",
+  "assets/js/local-vault-material.js",
   "assets/js/logger.js",
   "assets/js/login-entry.js",
   "assets/js/logout-session.js",
