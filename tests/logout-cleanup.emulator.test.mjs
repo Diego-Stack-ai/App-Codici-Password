@@ -267,10 +267,19 @@ test('PR-C: logout senza rete, il materiale locale va via lo stesso', {timeout: 
         await login(page, a); await openUnlocked(page, a); await seedRemembered(page, a.uid, {device: true});
         await page.evaluate(() => Promise.all([import('/assets/js/logout-session.js'), import('/assets/js/vendor/firebase-runtime.js'), import('/assets/js/firebase-config.js?v=1.2.300')]));
         await context.setOffline(true);
-        await startLogout(page, null);
-        await page.waitForFunction(() => !Object.keys(localStorage).some(key => key.startsWith('codex_vault_')), null, {timeout: 15000});
-        await page.waitForFunction(() => sessionStorage.getItem('codex_logout_cleanup'), null, {timeout: 15000});
-        assert.deepEqual((await cleanupSummary(page)).failed, []);
+        // La pulizia è sincrona e precede ogni attesa del logout: si legge nello stesso istante,
+        // prima che la navigazione verso il login (che offline finisce su una pagina d'errore)
+        // renda lo storage del documento inaccessibile.
+        const result = await page.evaluate(async () => {
+            const [{logoutWithCleanup}, {signOut}, {auth}] = await Promise.all([import('/assets/js/logout-session.js'),
+                import('/assets/js/vendor/firebase-runtime.js'), import('/assets/js/firebase-config.js?v=1.2.300')]);
+            void logoutWithCleanup(() => signOut(auth), null);
+            return {keys: Object.keys(localStorage).filter(key => key.startsWith('codex_vault_')),
+                summary: JSON.parse(sessionStorage.getItem('codex_logout_cleanup') || 'null')};
+        });
+        assert.deepEqual(result.keys, []);
+        assert.deepEqual(new Set(result.summary.removed), new Set(['envelope', 'verifier', 'remembered-device']));
+        assert.deepEqual(result.summary.failed, []);
     } finally {await context.close();}
 });
 
