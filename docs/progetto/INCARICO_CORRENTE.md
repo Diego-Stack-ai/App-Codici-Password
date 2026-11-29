@@ -1,5 +1,28 @@
 # Incarico corrente
 
+<a id="rilascio-1300-incarico-2026-11-28"></a>
+
+## Rilascio ordinario congiunto 1.2.300 — PDF Tessera digitale e Censimento formati Vault
+
+Mandato di Diego del 28/11/2026 (commento delle 13:25 sulla PR #380, ripreso in chat): rilascio ordinario congiunto del PDF della Tessera digitale e del Censimento formati Vault. Claude Code è l'unico scrittore; Codex rivede il commit di rilascio prima del merge. Base `master` `21325b3b66d832ae4bde4dd51923d76eb99b1cc8`; testa della #380 revisionata `e81639dda224999de64c4d05ed64f93aadcf402d` (rimozione di `environment: production` dal job di anteprima), con documentazione, Gitleaks e `validate` verdi.
+
+Autorizzati: confezione e versione 1.2.300 con la procedura ordinaria (snapshot pre-bump, versione canonica, riesame del catalogo guida, derivati offline), commit e push sul ramo della #380, revisioni, merge con testa attesa, CI su `master` e pubblicazione Hosting con i gate di produzione previsti. Se la confezione cambia lo SHA, il nuovo commit e le evidenze vanno riportati per il riesame Codex **prima** dell'integrazione. Esclusi: uso della credenziale di produzione nell'anteprima, migrazioni, modifiche a Rules/Functions, esecuzione del censimento su dati reali. La prova fisica su Safari iPhone resta aperta. Dopo il deploy vanno documentati versione, SHA, run e verifica pubblica. [Esiti](../evidenze/COLLAUDI.md#rilascio-1300-verifiche-2026-11-28), [stato](STATO.md#rilascio-1300-stato-2026-11-28).
+
+
+<a id="tessera-digitale-pdf-2026-11-28"></a>
+
+## Tessera digitale — Scarica PDF e Condividi PDF, solo preparazione
+
+Mandato di Diego nella issue #379 del 28/11/2026, riferito in chat. Claude Code è l'unico scrittore; Codex rivede diff ed evidenze. Base `master` osservata `21325b3b` e verificata all'avvio: `21325b3b66d832ae4bde4dd51923d76eb99b1cc8`. Il perimetro è Profilo utente → Tessera digitale: Prepara PDF, poi Scarica PDF e Condividi PDF, con il flusso PDF della scheda aziendale come riferimento. [Esiti e limiti](../evidenze/COLLAUDI.md#tessera-digitale-pdf-2026-11-28).
+
+Il PDF contiene solo i campi scelti nella Tessera, con le stesse regole del QR e le stesse esclusioni dei campi sensibili; la foto entra solo se attivata. L'avviso sui dati esportati resta visibile. Condividi usa il menu nativo solo dove il browser condivide file e parte dal clic, senza attese; Scarica resta sempre disponibile.
+
+Autorizzati: ramo `claude/`, commit, push e PR in bozza. Esclusi: merge, versione, deploy, migrazione e dati reali. Prima di proporre un rilascio va verificato cosa porta `master` rispetto alla produzione.
+
+Collaudo fisico: dopo il riesame Codex favorevole su `25bf42fc` (commento 7238452121 della PR #380), Diego sceglie in chat il 28/11/2026 un canale di anteprima di Firebase Hosting. Il sito di collaudo è generato a parte da `scripts/build-card-pdf-preview.mjs`: pannello reale, dati e foto sintetici, nessun servizio collegato, CSP limitata alla propria origine. Il workflow `collaudo-anteprima.yml` lo pubblicherebbe, all'etichetta `collaudo-anteprima`, su un canale che scade in 7 giorni senza toccare il canale live né i domini autorizzati di Auth. Non ha una credenziale propria: il primo tentativo si è fermato senza pubblicare. Il collegamento all'ambiente `production` (`ca3cdbb1`) è stato tolto dopo il riesame (commento 7239657006): il job esegue codice della PR e non deve ricevere la credenziale di rilascio, che resta al solo workflow ordinario. Nessun job di anteprima ha girato con quella credenziale.
+
+Diego conferma in chat il 28/11/2026 la rimozione e, dopo il riesame Codex della nuova testa, il via libera al rilascio ordinario del PDF della Tessera e del Censimento formati Vault. La prova fisica su Safari iPhone resta da fare. Merge e deploy seguono la procedura ordinaria con conferma in chat.
+
 <a id="censimento-emulatore-2026-11-28"></a>
 
 ## Censimento — collaudo con Auth e Firestore in emulatore
