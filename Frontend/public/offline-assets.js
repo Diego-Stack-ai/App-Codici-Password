@@ -295,6 +295,7 @@ self.__OFFLINE_ASSETS = [
   "assets/js/performance-metrics.js",
   "assets/js/private-auth-gate.js",
   "assets/js/push-messaging-client.js",
+  "assets/js/session-revocation-watch.js",
   "assets/js/swipe-list-v6.js",
   "assets/js/theme-init.js",
   "assets/js/translations.js",

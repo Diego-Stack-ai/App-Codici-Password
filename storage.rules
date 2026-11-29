@@ -3,7 +3,7 @@ rules_version = '2';
 service firebase.storage {
   match /b/{bucket}/o {
     function isOwner(userId) {
-      return request.auth != null && request.auth.uid == userId && isRecoveryUnlocked(userId);
+      return request.auth != null && request.auth.uid == userId && isRecoveryUnlocked(userId) && notRevoked(userId);
     }
 
     function hasVerifiedEmail() {
@@ -13,8 +13,13 @@ service firebase.storage {
         request.auth.token.email.size() > 3;
     }
 
+    // Revoca globale (PR-B, issue #373), come in firestore.rules.
+    function notRevoked(userId) {
+      let revocation = firestore.get(/databases/(default)/documents/sessionRevocations/$(userId));
+      return revocation == null || request.auth.token.auth_time >= revocation.data.get('validAfterSeconds', 9007199254740991);
+    }
     function isBoundGuest(account) {
-      return hasVerifiedEmail() && isRecoveryUnlocked(request.auth.uid) &&
+      return hasVerifiedEmail() && isRecoveryUnlocked(request.auth.uid) && notRevoked(request.auth.uid) &&
         request.auth.uid in account.data.get('sharedWithUids', []) &&
         account.data.get('sharedWithEmailByUid', {}).get(request.auth.uid, '').lower() ==
           request.auth.token.email.lower();

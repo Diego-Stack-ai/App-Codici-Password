@@ -286,6 +286,12 @@ async function bootstrapMain() {
                 if (isPrivatePage && !await authSessionFence.isCurrent(fenceTicket)) { gate?.reject(); return; }
                 if (isPrivatePage && !gate?.acceptIdentity(authAttempt, auth.currentUser)) return;
                 if (isPrivatePage && navigator.onLine) firebaseRuntime.enableAppCheck?.();
+                // Revoca globale delle sessioni (issue #373): solo il documento principale ascolta.
+                if (isPrivatePage && window.parent === window) {
+                    void import('./session-revocation-watch.js').then(({watchSessionRevocation}) => {
+                        if (gate?.active?.(authAttempt) !== false && auth.currentUser?.uid === user.uid) watchSessionRevocation(user);
+                    }).catch(() => {});
+                }
 
                 if (isPrivatePage && isCompleteRecoveryRoute(window.location)) {
                     const current = () => gate.active(authAttempt) && auth.currentUser?.uid === user.uid;
