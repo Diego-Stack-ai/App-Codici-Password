@@ -6,7 +6,7 @@
 
 ## Secret Key, PR-C — pulizia al logout in PR in bozza
 
-Primo intervento del piano Secret Key (issue #373). Il logout esplicito rimuove le copie locali di busta e verificatore e il contenitore del dispositivo ricordato dell'account che esce; blocco della Vault e chiusura della scheda le conservano. Coda offline cifrata e cache Firestore restano intatte: la cancellazione della cache dell'origine è una scelta aperta con opzioni documentate ([esiti](../evidenze/COLLAUDI.md#logout-pulizia-locale-2026-11-29)). Nessun deploy.
+Primo intervento del piano Secret Key (issue #373). Il logout esplicito rimuove le copie locali di busta e verificatore e il contenitore del dispositivo ricordato dell'account che esce; blocco della Vault e chiusura della scheda le conservano. Coda offline cifrata e cache Firestore restano intatte: la cache dell'origine si conserva per decisione di Diego ([opzione A](DECISIONI.md#logout-cache-firestore-2026-11-29)) ([esiti](../evidenze/COLLAUDI.md#logout-pulizia-locale-2026-11-29)). Nessun deploy.
 
 <a id="rilascio-1300-stato-2026-11-28"></a>
 
