@@ -9,12 +9,14 @@ export function isSessionRevoked(authTime, validAfterSeconds) {
     return !Number.isSafeInteger(authTime) || authTime < validAfterSeconds;
 }
 
+// Avviato da main-v129.js sulle pagine private, solo nel documento principale (non nella cornice).
 export function watchSessionRevocation(user, {
     subscribe = (uid, next) => onSnapshot(doc(db, 'sessionRevocations', uid), next, () => {}),
     readAuthTime = async () => Number((await user.getIdTokenResult()).claims.auth_time),
     onRevoked = () => import('./logout-session.js').then(({logoutWithCleanup}) =>
         logoutWithCleanup(() => signOut(auth), '/login.html?reauth=sessions-revoked'))
 } = {}) {
+    if (!user?.uid || auth.currentUser?.uid !== user.uid) return () => {};
     let stopped = false, authTime = null, validAfter = null, unsubscribe = () => {};
     const check = () => {
         if (stopped || validAfter === null || authTime === null) return;

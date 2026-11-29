@@ -1,5 +1,13 @@
 # Incarico corrente
 
+<a id="revoca-globale-2026-11-29"></a>
+
+## Secret Key, PR-B — revoca globale applicata, solo preparazione
+
+Progetto nella issue #373 (commento 7260145442), decisioni di Diego in chat (commento 7260509193) e riesame preliminare Codex 7260572915. Claude Code è l'unico scrittore; Codex rivede. Base `master` `97cb8a5876351e55fd398e0e2d558852dce4a924`. Il perimetro è la revoca globale delle sessioni: confine registrato da `revokeAllSessions`, controllo in Rules Firestore e Storage e in tutte le callable con le esclusioni decise, uscita automatica lato app. [Esiti e limiti](../evidenze/COLLAUDI.md#revoca-globale-2026-11-29).
+
+Autorizzati: ramo `claude/`, commit, push e PR in bozza. Esclusi: merge e deploy di Functions, Rules e Hosting, che richiedono ordini separati nell'ordine Functions, Rules, Hosting; dati reali.
+
 <a id="rilascio-1300-incarico-2026-11-28"></a>
 
 ## Rilascio ordinario congiunto 1.2.300 — PDF Tessera digitale e Censimento formati Vault

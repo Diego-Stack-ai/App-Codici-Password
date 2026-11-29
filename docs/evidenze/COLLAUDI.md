@@ -1,5 +1,33 @@
 # Collaudi
 
+<a id="revoca-globale-2026-11-29"></a>
+
+## 29/11/2026 — Secret Key, PR-B: revoca globale applicata
+
+Base `97cb8a58`. Solo dati sintetici: emulatori di Firestore e Storage, Functions con dipendenze simulate.
+
+- **Regola unica:** un token è revocato se `auth_time < validAfterSeconds`, come in `verifyIdToken(checkRevoked)`. Lo stesso secondo della revoca resta valido; un valore malformato viene respinto.
+- **Firestore Rules** (`tests/session-revocation.rules.test.mjs`, in `test:firestore-rules`, 7/7):
+  - proprietario revocato respinto in lettura, scrittura, cancellazione e batch; nuovo login accettato, anche in batch;
+  - `sessionRevocations` leggibile dal solo titolare anche con il token revocato, mai scrivibile;
+  - destinatario revocato respinto su documento condiviso, allegato e account aziendale; nuovo login riammesso; proprietario non toccato. L'interrogazione di gruppo su `accounts` resta rifiutata agli ospiti, come già prima;
+  - inviti respinti per destinatario e mittente revocati;
+  - esclusioni leggibili; altro utente non toccato; valore malformato respinto.
+- **Storage Rules** (`tests/session-revocation.storage.rules.test.mjs`, in `test:storage-rules`, 3/3): proprietario revocato respinto in lettura e caricamento; destinatario revocato respinto sull'allegato condiviso e riammesso dopo un nuovo login; `app-media` leggibile.
+- **Functions** (`functions/test/session-revocation.test.js`, in `test:functions-security`, 12/12; le esclusioni passano dall'opzione `revocationExempt: true`, rimossa prima di arrivare a Firebase):
+  - confine di Firebase in secondi;
+  - lettura non riuscita: rifiuto;
+  - handler mai eseguito con un token revocato;
+  - `revokeAllSessions`: una sessione già revocata ottiene «già revocata» senza nuova revoca, così non può buttare fuori le sessioni nuove; con richieste concorrenti il confine salvato è il massimo e non arretra; se Auth riesce ma la scrittura fallisce, il nuovo tentativo completa la revoca;
+  - esclusione esplicita: `recoverMfaWithCode` e `revokeAllSessions` vengono eseguite anche quando la richiesta porta una sessione revocata;
+  - audit statico: tutte le 33 callable dirette, più le 3 dei moduli di recupero, passano dal controllo, tranne esattamente le due escluse.
+- **App** (`tests/session-revocation-watch.test.mjs`, in `test:security`, 5/5): l'ascolto di `sessionRevocations` avvia il logout una sola volta se la revoca è successiva al login, ignora le revoche precedenti e valuta la revoca arrivata prima dell'orario di login.
+- **Limiti.** Non provati in questo passo:
+  - la callable reale in emulatore Functions;
+  - lo scarto delle scritture Firestore in cache da parte di un dispositivo revocato e il ritorno online;
+  - il comportamento su dispositivi fisici.
+
+
 <a id="rilascio-1300-verifiche-2026-11-28"></a>
 
 ## 28/11/2026 — Rilascio 1.2.300: confezione e verifiche locali

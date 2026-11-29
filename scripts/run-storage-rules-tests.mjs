@@ -8,6 +8,7 @@ const firebaseCli = resolve(projectRoot, 'node_modules', 'firebase-tools', 'lib'
 const loopbackPreload = resolve(projectRoot, 'scripts', 'storage-emulator-loopback-dispatcher.cjs');
 const productionTest = resolve(projectRoot, 'tests', 'storage.rules.test.mjs');
 const sharingTest = resolve(projectRoot, 'tests', 'sharing-prototype.storage.rules.test.mjs');
+const revocationTest = resolve(projectRoot, 'tests', 'session-revocation.storage.rules.test.mjs');
 
 mkdirSync(configRoot, {recursive: true});
 
@@ -41,4 +42,6 @@ function run(projectId, emulators, testFile) {
 
 const productionStatus = run('demo-codici-password-rules-test', 'firestore,storage', productionTest);
 if (productionStatus !== 0) process.exit(productionStatus);
-process.exit(run('demo-codici-password-sharing-storage-test', 'firestore,storage', sharingTest));
+const sharingStatus = run('demo-codici-password-sharing-storage-test', 'firestore,storage', sharingTest);
+if (sharingStatus !== 0) process.exit(sharingStatus);
+process.exit(run('demo-codici-password-revocation-storage-test', 'firestore,storage', revocationTest));

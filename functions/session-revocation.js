@@ -51,24 +51,49 @@ function createRevocationAwareOnCall({baseOnCall, getFirestore, HttpsError}) {
     }
     return (options, handler) => {
         if (typeof handler !== 'function') throw new TypeError('REVOCATION_ON_CALL_HANDLER');
-        return baseOnCall(options, async request => {
+        // Esclusione esplicita (REVOCATION_EXEMPT_CALLABLES): il segnale non arriva a Firebase.
+        const {revocationExempt = false, ...firebaseOptions} = options || {};
+        if (revocationExempt === true) return baseOnCall(firebaseOptions, handler);
+        return baseOnCall(firebaseOptions, async request => {
             await assertNotRevoked(request, {getFirestore, HttpsError});
             return handler(request);
         });
     };
 }
 
-async function revokeSessions(uid, {auth, getFirestore, FieldValue}) {
+// revokeAllSessions (decisioni di Diego del 29/11: richiamabile e idempotente).
+// - Sessione che chiama già revocata: nessuna nuova revoca, risposta «già revocata». Un
+//   dispositivo revocato non può così rinnovare la revoca e buttare fuori le sessioni nuove.
+// - Due richieste concorrenti: il confine salvato è il massimo, mai un valore precedente.
+// - Auth riuscita ma scrittura fallita: errore al chiamante; senza confine salvato la sessione
+//   non risulta revocata, quindi un nuovo tentativo ripete la revoca e completa la scrittura.
+async function revokeSessions(request, {auth, getFirestore, FieldValue}) {
+    const uid = request?.auth?.uid;
     if (typeof uid !== 'string' || !uid) throw new Error('REVOCATION_UID_REQUIRED');
+    const db = getFirestore();
+    const reference = db.collection(REVOCATION_COLLECTION).doc(uid);
+    const saved = await reference.get();
+    const savedSeconds = saved.exists ? saved.data()?.validAfterSeconds : null;
+    if (Number.isSafeInteger(savedSeconds) && isTokenRevoked(request.auth.token, savedSeconds)) {
+        return {validAfterSeconds: savedSeconds, alreadyRevoked: true};
+    }
     await auth.revokeRefreshTokens(uid);
     const validAfterSeconds = validAfterSecondsOf(await auth.getUser(uid));
-    await getFirestore().collection(REVOCATION_COLLECTION).doc(uid).set({
-        schemaVersion: 1, validAfterSeconds, updatedAt: FieldValue.serverTimestamp()
+    const stored = await db.runTransaction(async transaction => {
+        const current = await transaction.get(reference);
+        const previous = current.exists ? current.data()?.validAfterSeconds : null;
+        const next = Number.isSafeInteger(previous) ? Math.max(previous, validAfterSeconds) : validAfterSeconds;
+        transaction.set(reference, {schemaVersion: 1, validAfterSeconds: next, updatedAt: FieldValue.serverTimestamp()});
+        return next;
     });
-    return validAfterSeconds;
+    return {validAfterSeconds: stored, alreadyRevoked: false};
 }
+
+// Callable escluse dal controllo per decisione di Diego (29/11): la revoca stessa e il
+// recupero MFA, che ha i propri controlli e deve funzionare anche con una sessione revocata.
+const REVOCATION_EXEMPT_CALLABLES = Object.freeze(['revokeAllSessions', 'recoverMfaWithCode']);
 
 module.exports = {
     REVOCATION_COLLECTION, validAfterSecondsOf, isTokenRevoked, assertNotRevoked,
-    createRevocationAwareOnCall, revokeSessions
+    createRevocationAwareOnCall, revokeSessions, REVOCATION_EXEMPT_CALLABLES
 };

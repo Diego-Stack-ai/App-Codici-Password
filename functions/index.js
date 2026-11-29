@@ -645,7 +645,8 @@ exports.createMfaRecoveryCodes = onCall(
 );
 
 exports.recoverMfaWithCode = onCall(
-    { region: "europe-west1", enforceAppCheck: true },
+    // Escluso dalla revoca per decisione di Diego (29/11): ha i propri controlli.
+    { region: "europe-west1", enforceAppCheck: true, revocationExempt: true },
     async (request) => {
         const email = String(request.data?.email || "").trim().toLowerCase();
         if (!email || normalizeRecoveryCode(request.data?.recoveryCode).length !== 16) {
@@ -684,16 +685,18 @@ exports.recoverMfaWithCode = onCall(
 );
 
 exports.revokeAllSessions = onCall(
-    { region: "europe-west1", enforceAppCheck: true },
+    // Escluso dalla revoca: richiamabile e idempotente (vedi revokeSessions).
+    { region: "europe-west1", enforceAppCheck: true, revocationExempt: true },
     async (request) => {
         if (!request.auth) throw new HttpsError("unauthenticated", "Accesso richiesto.");
+        let result;
         try {
-            await revokeSessions(request.auth.uid, {auth: getAuth(), getFirestore, FieldValue});
+            result = await revokeSessions(request, {auth: getAuth(), getFirestore, FieldValue});
         } catch (error) {
             console.error("[revokeAllSessions] registrazione della revoca non riuscita", error?.message);
             throw new HttpsError("unavailable", "Revoca non completata. Riprova.");
         }
-        return { ok: true };
+        return { ok: true, alreadyRevoked: result.alreadyRevoked };
     }
 );
 
