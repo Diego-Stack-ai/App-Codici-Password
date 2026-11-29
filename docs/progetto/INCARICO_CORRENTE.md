@@ -8,6 +8,14 @@ Issue #381 del 29/11/2026 (riscontro fisico di Diego sulla 1.2.300: su iPhone Pr
 
 Autorizzati: ramo `claude/`, commit, push e PR in bozza. Esclusi: merge, versione, deploy e dati reali.
 
+<a id="logout-pulizia-locale-2026-11-29"></a>
+
+## Secret Key, PR-C — pulizia locale al logout, solo preparazione
+
+Mandato nella issue #373 (commento 7255936206 del 29/11/2026, con le verifiche Codex 7255947277 e 7255954720), confermato da Diego in chat. Claude Code è l'unico scrittore; Codex rivede. Base `master` `97cb8a5876351e55fd398e0e2d558852dce4a924`. Il perimetro è il logout esplicito: materiale di sblocco ricordato dell'account che esce, distinto dal blocco della Vault e dalla chiusura della scheda; coda offline cifrata e cache Firestore senza perdita di lavoro pendente né effetti su altri account. [Esiti e limiti](../evidenze/COLLAUDI.md#logout-pulizia-locale-2026-11-29).
+
+Autorizzati: ramo `claude/`, commit, push e PR in bozza. Esclusi: merge, deploy, migrazione e dati reali.
+
 <a id="rilascio-1300-incarico-2026-11-28"></a>
 
 ## Rilascio ordinario congiunto 1.2.300 — PDF Tessera digitale e Censimento formati Vault

@@ -16,6 +16,25 @@ Base `97cb8a58`. Solo dati sintetici, Auth e Firestore in emulatore (progetto `d
 - **Pulsanti sul telefono** ([decisione](../progetto/DECISIONI.md#tessera-pdf-pulsanti-2026-11-29)). Nel test browser, con un iPhone emulato: dove la condivisione di file è disponibile si vede solo Condividi e il messaggio invita a condividere o salvare in File; dove non lo è resta Scarica e il PDF si scarica.
 - **Limiti.** Chromium non è Safari. La chiusura della #381 richiede la prova fisica su iPhone. Se il difetto persiste, il messaggio sotto i pulsanti ora indica il codice della causa.
 
+<a id="logout-pulizia-locale-2026-11-29"></a>
+
+## 29/11/2026 — Secret Key, PR-C: pulizia locale al logout
+
+Base `97cb8a58`. Due account sintetici, Auth e Firestore in emulatore (`demo-vault-census`), nessuna rete esterna raggiunta.
+
+- **Modifica.** `logoutWithCleanup` (`logout-session.js`) mantiene l'ordine esistente: blocco locale prima del sign-out Firebase. Dopo lo svuotamento della sessione in RAM legge l'uid dell'account che esce, prima della recinzione e del sign-out; `purgeLocalVaultMaterial` (`local-vault-material.js`) rimuove per quell'uid `codex_vault_envelope_`, `codex_vault_verifier_` e `codex_vault_secret_` (dispositivo ricordato). Senza uid affidabile, mancante o non valido, non rimuove nulla, nemmeno degli altri account dello stesso browser, e lo dichiara (`scope: none`, `account-unknown`; riesame Codex 7260718349): il logout blocca comunque. Il riepilogo in `sessionStorage` (`codex_logout_cleanup`, senza uid né valori) dichiara categorie rimosse, fallite e `offlineQueue`/`firestoreCache: retained`.
+- **Unità** (`tests/local-vault-material.test.mjs`, in `test:crypto`, 6/6): due account sullo stesso browser, esce uno e l'altro resta; uid mancante o non valido: nessuna voce rimossa; un uid prefisso di un altro non lo tocca; voce non rimossa riportata come fallita; storage indisponibile senza eccezioni.
+- **Emulatore** (`tests/logout-cleanup.emulator.test.mjs`, `npm run test:logout-cleanup-emulators`, login e sblocco reali):
+  - una scheda: il blocco della Vault e la chiusura di un'altra scheda conservano il materiale; il logout lo rimuove; l'operazione offline pendente resta nella coda dell'uid;
+  - due schede: il logout in una rimuove il materiale condiviso e l'altra non risulta più sbloccata;
+  - cambio account: dopo il logout di A e il login di B c'è solo il materiale di B, la coda di A è intatta e B non ne ha una; nuovo login di A: Vault aperta e coda presente;
+  - senza rete: il materiale va via lo stesso e il riepilogo non riporta errori.
+  - due account sullo stesso browser con sessione Firebase già chiusa (uid uscente non disponibile): il logout blocca, nessuna voce di nessuno dei due account viene rimossa e il riepilogo riporta `account-unknown`.
+- **Limiti.**
+  - Le copie di busta e verificatore sono seminate con valori sintetici: nel banco, lo sblocco standalone da Impostazioni non le ha scritte (traccia su `Storage.setItem`), mentre il codice le scrive in `loadVaultEnvelope`, `verifyMasterPassword` e `changeMasterPassword`. Il percorso che le crea va chiarito.
+  - La cache Firestore dell'origine resta dopo il logout (1 database); nel flusso provato non conteneva il documento con la busta. Le opzioni sulla sua cancellazione sono nella PR.
+  - La coda offline resta cifrata per uid: la pulizia non la tocca.
+
 
 <a id="rilascio-1300-verifiche-2026-11-28"></a>
 
