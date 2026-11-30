@@ -309,6 +309,8 @@ assert.match(deployWorkflow, /Classify validation scope[\s\S]*?run_full_suite=tr
     'Le pull request esclusivamente documentali non sono classificate in modo conservativo');
 assert.match(deployWorkflow, /Setup Node\.js[\s\S]*?if: steps\.scope\.outputs\.run_full_suite == 'true'[\s\S]*?Run security and offline checks[\s\S]*?if: steps\.scope\.outputs\.run_full_suite == 'true'[\s\S]*?npm test/,
     'La suite completa non è vincolata alla classificazione del perimetro');
+assert.match(deployWorkflow, /  validate:[\s\S]*?Run security and offline checks[\s\S]*?Run global revocation collaudo with real Functions emulator\n        if: steps\.scope\.outputs\.run_full_suite == 'true'\n        timeout-minutes: \d+\n        run: npm run test:revocation-functions-emulators\n[\s\S]*?\n  deploy:/,
+    'Il collaudo della revoca globale con le Functions reali non gira nel job validate obbligatorio');
 assert.match(deployWorkflow, /Confirm documentation-only pull request[\s\S]*?if: steps\.scope\.outputs\.run_full_suite == 'false'/,
     'Il percorso documentale non mantiene un esito validate esplicito');
 assert.match(deployWorkflow, /if: github\.event_name == 'workflow_dispatch' && github\.ref == 'refs\/heads\/master'/,
