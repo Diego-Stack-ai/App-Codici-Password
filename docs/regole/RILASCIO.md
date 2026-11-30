@@ -1,5 +1,11 @@
 # Rilascio
 
+<a id="rilascio-1301-procedura-2026-11-30"></a>
+
+## APP 1.2.301 — confezione, non ancora distribuita
+
+[Mandato](../progetto/INCARICO_CORRENTE.md#rilascio-1301-incarico-2026-11-30): solo Hosting per la #382 e la #383. Snapshot pre-bump dei 377 file pubblici, versione canonica 301, guida 16/reviewed 301, derivati offline invariati dal solo bump; confronto normalizzato con 0 differenze funzionali. Lo SHA di confezione va riportato a Codex prima del merge; poi merge con testa attesa, CI su `master`, `validate` Hosting dallo stesso sorgente e production protetto con approvazione di Diego, verifica pubblica e ricevuta. [Esiti](../evidenze/COLLAUDI.md#rilascio-1301-verifiche-2026-11-30).
+
 <a id="rilascio-1300-procedura-2026-11-28"></a>
 
 ## APP 1.2.300 — confezione, non ancora distribuita

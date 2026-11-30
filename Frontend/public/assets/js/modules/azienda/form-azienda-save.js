@@ -10,7 +10,7 @@ import { prepareCompanyProfileLink, promptCompanyProfilePasswordChoice } from '.
  * Entry: saveAccount(ctx), deleteAccount(ctx)
  */
 
-import { auth, db } from '../../firebase-config.js?v=1.2.300';
+import { auth, db } from '../../firebase-config.js?v=1.2.301';
 import { LOG } from '../../logger.js';
 import {
     doc, collection, runTransaction, deleteField

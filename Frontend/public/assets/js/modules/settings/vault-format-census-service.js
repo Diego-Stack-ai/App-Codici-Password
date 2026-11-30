@@ -1,7 +1,7 @@
 // Censimento dei formati della Vault in sola lettura (fase 1, issue #373).
 // Nessuna scrittura su Firestore o Storage, nessun invio: il rapporto resta locale.
 // Non è collegato all'interfaccia: l'esecuzione sui dati reali richiede il gate dedicato.
-import {auth} from '../../firebase-config.js?v=1.2.300';
+import {auth} from '../../firebase-config.js?v=1.2.301';
 import {onAuthStateChanged} from '/assets/js/vendor/firebase-runtime.js';
 import {collectOwnerBackup} from './backup-export-service.js';
 import {

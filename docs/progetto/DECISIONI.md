@@ -1,5 +1,11 @@
 # Decisioni
 
+<a id="rilascio-1301-decisione-2026-11-30"></a>
+
+## 30/11/2026 — rilascio Hosting 1.2.301 con Tessera PDF su iPhone e pulizia al logout
+
+Fonte: Diego, autorizzazione in chat riportata da Codex nella PR #382 (commento 7270650307) e conferma a Claude Code in chat del 30/11. Un solo rilascio **Hosting** 1.2.301 per la #382 e la #383, già in `master` a `8e467bf1`. Rules e Functions non cambiano; la #384 (revoca globale) segue un rilascio a tappe separato. La prova su Safari iPhone resta distinta dal rilascio. [Mandato](INCARICO_CORRENTE.md#rilascio-1301-incarico-2026-11-30).
+
 <a id="tessera-pdf-pulsanti-2026-11-29"></a>
 
 ## 29/11/2026 — Tessera PDF: sul telefono solo Condividi

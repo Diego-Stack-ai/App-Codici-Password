@@ -1,4 +1,4 @@
-import {auth, db} from '../../firebase-config.js?v=1.2.300';
+import {auth, db} from '../../firebase-config.js?v=1.2.301';
 import {doc, runTransaction, onAuthStateChanged} from '/assets/js/vendor/firebase-runtime.js';
 import {ensureVaultKeyMaterial, encrypt, decrypt} from '../core/security-manager.js';
 import {createElement} from '../../dom-utils.js';
