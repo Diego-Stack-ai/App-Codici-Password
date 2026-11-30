@@ -8,6 +8,14 @@ Richiesta di Diego in chat del 30/11/2026: nel Profilo utente la Tessera digital
 
 Autorizzati: ramo `claude/`, commit, push e PR in bozza. Esclusi: merge, versione, deploy e dati reali. [Decisione](DECISIONI.md#profilo-scheda-pdf-2026-11-30), [esiti](../evidenze/COLLAUDI.md#profilo-scheda-pdf-2026-11-30).
 
+<a id="revoca-globale-2026-11-29"></a>
+
+## Secret Key, PR-B — revoca globale applicata, solo preparazione
+
+Progetto nella issue #373 (commento 7260145442), decisioni di Diego in chat (commento 7260509193) e riesame preliminare Codex 7260572915. Claude Code è l'unico scrittore; Codex rivede. Base `master` `97cb8a5876351e55fd398e0e2d558852dce4a924`. Il perimetro è la revoca globale delle sessioni: confine registrato da `revokeAllSessions`, controllo in Rules Firestore e Storage e in tutte le callable con le esclusioni decise, uscita automatica lato app. [Esiti e limiti](../evidenze/COLLAUDI.md#revoca-globale-2026-11-29).
+
+Autorizzati: ramo `claude/`, commit, push e PR in bozza. Esclusi: merge e deploy di Functions, Rules e Hosting, che richiedono ordini separati nell'ordine Functions, Rules, Hosting; dati reali.
+
 <a id="rilascio-1301-incarico-2026-11-30"></a>
 
 ## Rilascio Hosting 1.2.301 — Tessera PDF su iPhone e pulizia locale al logout, confezione

@@ -9,7 +9,7 @@
 
 const { onSchedule } = require("firebase-functions/v2/scheduler");
 const { onDocumentCreated, onDocumentDeleted, onDocumentUpdated, onDocumentWritten } = require("firebase-functions/v2/firestore");
-const { onCall, HttpsError } = require("firebase-functions/v2/https");
+const { onCall: baseOnCall, HttpsError } = require("firebase-functions/v2/https");
 const { defineSecret } = require("firebase-functions/params");
 const { initializeApp } = require("firebase-admin/app");
 const { getAuth } = require("firebase-admin/auth");
@@ -79,6 +79,10 @@ initializeApp();
 
 // Facciata minima per mantenere leggibile la logica esistente usando la API
 // modulare richiesta da Firebase Admin 14.
+// Revoca globale (PR-B, issue #373): ogni callable esportata verifica che il token non sia
+// precedente all'ultima revoca delle sessioni dell'uid, prima del proprio handler.
+const {createRevocationAwareOnCall, revokeSessions} = require('./session-revocation');
+const onCall = createRevocationAwareOnCall({baseOnCall, getFirestore, HttpsError});
 const firestore = () => getFirestore();
 firestore.FieldValue = FieldValue;
 const admin = { auth: getAuth, firestore, messaging: getMessaging };
@@ -641,7 +645,8 @@ exports.createMfaRecoveryCodes = onCall(
 );
 
 exports.recoverMfaWithCode = onCall(
-    { region: "europe-west1", enforceAppCheck: true },
+    // Escluso dalla revoca per decisione di Diego (29/11): ha i propri controlli.
+    { region: "europe-west1", enforceAppCheck: true, revocationExempt: true },
     async (request) => {
         const email = String(request.data?.email || "").trim().toLowerCase();
         if (!email || normalizeRecoveryCode(request.data?.recoveryCode).length !== 16) {
@@ -680,11 +685,18 @@ exports.recoverMfaWithCode = onCall(
 );
 
 exports.revokeAllSessions = onCall(
-    { region: "europe-west1", enforceAppCheck: true },
+    // Escluso dalla revoca: richiamabile e idempotente (vedi revokeSessions).
+    { region: "europe-west1", enforceAppCheck: true, revocationExempt: true },
     async (request) => {
         if (!request.auth) throw new HttpsError("unauthenticated", "Accesso richiesto.");
-        await admin.auth().revokeRefreshTokens(request.auth.uid);
-        return { ok: true };
+        let result;
+        try {
+            result = await revokeSessions(request, {auth: getAuth(), getFirestore, FieldValue});
+        } catch (error) {
+            console.error("[revokeAllSessions] registrazione della revoca non riuscita", error?.message);
+            throw new HttpsError("unavailable", "Revoca non completata. Riprova.");
+        }
+        return { ok: true, alreadyRevoked: result.alreadyRevoked };
     }
 );
 

@@ -33,6 +33,39 @@ Base `master` `2344e536`. Solo dati sintetici.
 
 **Limiti.** Prova su Safari iPhone reale non fatta. Il PDF porta ancora l'intestazione «Tessera digitale»: il generatore richiede quel titolo e non è stato cambiato.
 
+<a id="revoca-globale-2026-11-29"></a>
+
+## 29/11/2026 — Secret Key, PR-B: revoca globale applicata
+
+Base `97cb8a58`. Solo dati sintetici: emulatori di Firestore e Storage, Functions con dipendenze simulate.
+
+- **Regola unica:** un token è revocato se `auth_time < validAfterSeconds`, come in `verifyIdToken(checkRevoked)`. Lo stesso secondo della revoca resta valido; un valore malformato viene respinto.
+- **Firestore Rules** (`tests/session-revocation.rules.test.mjs`, in `test:firestore-rules`, 7/7):
+  - proprietario revocato respinto in lettura, scrittura, cancellazione e batch; nuovo login accettato, anche in batch;
+  - `sessionRevocations` leggibile dal solo titolare anche con il token revocato, mai scrivibile;
+  - destinatario revocato respinto su documento condiviso, allegato e account aziendale; nuovo login riammesso; proprietario non toccato. L'interrogazione di gruppo su `accounts` resta rifiutata agli ospiti, come già prima;
+  - inviti respinti per destinatario e mittente revocati;
+  - esclusioni leggibili; altro utente non toccato; valore malformato respinto.
+- **Storage Rules** (`tests/session-revocation.storage.rules.test.mjs`, in `test:storage-rules`, 3/3): proprietario revocato respinto in lettura e caricamento; destinatario revocato respinto sull'allegato condiviso e riammesso dopo un nuovo login; `app-media` leggibile.
+- **Functions** (`functions/test/session-revocation.test.js`, in `test:functions-security`, 12/12; le esclusioni passano dall'opzione `revocationExempt: true`, rimossa prima di arrivare a Firebase):
+  - confine di Firebase in secondi;
+  - lettura non riuscita: rifiuto;
+  - handler mai eseguito con un token revocato;
+  - `revokeAllSessions`: una sessione già revocata ottiene «già revocata» senza nuova revoca, così non può buttare fuori le sessioni nuove; con richieste concorrenti il confine salvato è il massimo e non arretra; se Auth riesce ma la scrittura fallisce, il nuovo tentativo completa la revoca;
+  - esclusione esplicita: `recoverMfaWithCode` e `revokeAllSessions` vengono eseguite anche quando la richiesta porta una sessione revocata;
+  - audit statico: tutte le 33 callable dirette, più le 3 dei moduli di recupero, passano dal controllo, tranne esattamente le due escluse.
+- **App** (`tests/session-revocation-watch.test.mjs`, in `test:security`, 5/5): l'ascolto di `sessionRevocations` avvia il logout una sola volta se la revoca è successiva al login, ignora le revoche precedenti e valuta la revoca arrivata prima dell'orario di login.
+- **Functions reali in emulatore** (mandato 7261612252; `npm run test:revocation-functions-emulators`, cioè `scripts/run-functions-emulator-local.mjs --revocation` con Auth, Firestore e Functions, progetto `demo-codici-password`): 12 passi verdi con due client sintetici dello stesso utente. Gira anche nella CI (riesame Codex 7270476560): passo «Run global revocation collaudo with real Functions emulator» del job obbligatorio `validate`, dopo `npm test`, con un limite proprio di 6 minuti; `scripts/audit-security-flows.mjs` fallisce se il passo sparisce.
+  - prima della revoca una callable protetta risponde con il proprio errore di dati, non di sessione, e il profilo è leggibile;
+  - `revokeAllSessions` reale da un secondo login: confine salvato uguale a `tokensValidAfterTime`;
+  - nuovo tentativo dalla sessione revocata: «già revocata», confine e Auth invariati;
+  - token precedente: callable protetta respinta con `session-revoked`, lettura Firestore 403;
+  - recupero MFA con sessione revocata: risponde con il proprio controllo dei dati, senza blocco di sessione;
+  - **scrittura in attesa** del client revocato, rimasto offline: al ritorno online è respinta (`permission-denied`) e il server non la contiene; **la copia locale** viene annullata dal SDK;
+  - nuovo login: callable e lettura accettate; un client aperto dopo la revoca scrive normalmente.
+  - In questo container l'emulatore delle Functions richiede il preload `scripts/storage-emulator-loopback-dispatcher.cjs` (`NODE_OPTIONS`, `STORAGE_EMULATOR_LOOPBACK_DIRECT=1`), già usato dai test di Storage, perché il proxy di rete blocca le chiamate verso l'emulatore.
+- **Limiti.** Dispositivi fisici non provati. La coda offline cifrata (`codex-offline-queue-<uid>`) non è esercitata in questo collaudo: si prova la sola cache Firestore.
+
 <a id="rilascio-1301-verifiche-2026-11-30"></a>
 
 ## 30/11/2026 — Rilascio 1.2.301: confezione e verifiche locali
