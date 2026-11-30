@@ -24,6 +24,7 @@ on:
           - recovery-prerequisites-disabled
           - mfa-recovery-response
           - vault-frame-rules
+          - revoke-all-sessions
 
 permissions:
   contents: read
@@ -97,7 +98,7 @@ jobs:
           RELEASE_SCOPE: ${{ inputs.release_scope || 'hosting' }}
         run: |
           set -euo pipefail
-          case "$RELEASE_SCOPE" in hosting|recovery-prerequisites-disabled|mfa-recovery-response|vault-frame-rules) ;; *) exit 1 ;; esac
+          case "$RELEASE_SCOPE" in hosting|recovery-prerequisites-disabled|mfa-recovery-response|vault-frame-rules|revoke-all-sessions) ;; *) exit 1 ;; esac
           test "$GITHUB_REF" = "refs/heads/master"
           remote_master="$(git ls-remote origin refs/heads/master | cut -f1)"
           test -n "$remote_master"
@@ -191,7 +192,7 @@ jobs:
         run: npm ci
 
       - name: Install backend deployment dependencies
-        if: inputs.release_scope == 'recovery-prerequisites-disabled' || inputs.release_scope == 'mfa-recovery-response'
+        if: inputs.release_scope == 'recovery-prerequisites-disabled' || inputs.release_scope == 'mfa-recovery-response' || inputs.release_scope == 'revoke-all-sessions'
         run: npm ci --prefix functions
 
       - name: Prepare immutable release manifest
@@ -258,6 +259,22 @@ jobs:
           node scripts/build-vault-account-backend.mjs --check
           node node_modules/firebase-tools/lib/bin/firebase.js deploy --project appcodici-password --only functions:recoverMfaWithCode --non-interactive --token "$FIREBASE_TOKEN"
 
+      # Revoca globale (#373, #384): revokeAllSessions è escluso dal censimento dei prerequisiti
+      # e va pubblicato da solo, perché scriva sessionRevocations/{uid}.
+      - name: Recheck master and deploy revokeAllSessions only
+        if: inputs.release_scope == 'revoke-all-sessions'
+        shell: bash
+        env:
+          FIREBASE_TOKEN: ${{ secrets.FIREBASE_TOKEN }}
+        run: |
+          set -euo pipefail
+          remote_master="$(git ls-remote origin refs/heads/master | cut -f1)"
+          test -n "$remote_master"
+          test "$GITHUB_SHA" = "$remote_master"
+          node scripts/plan-recovery-canary.mjs --check
+          node scripts/build-vault-account-backend.mjs --check
+          node node_modules/firebase-tools/lib/bin/firebase.js deploy --project appcodici-password --only functions:revokeAllSessions --non-interactive --token "$FIREBASE_TOKEN"
+
       - name: Verify deployed manifest and critical assets
         if: inputs.release_scope == 'hosting'
         run: >-
@@ -290,6 +307,9 @@ jobs:
             if [ "$RELEASE_SCOPE" = "vault-frame-rules" ]; then
               echo "- Selected resource: firestore:rules only. Functions, Storage, indexes and Hosting are excluded."
               echo "- Pilot singleton and Auth claims are not provisioned by this run."
+            fi
+            if [ "$RELEASE_SCOPE" = "revoke-all-sessions" ]; then
+              echo "- Selected resource: functions:revokeAllSessions only. Hosting, Rules and all other Functions are excluded."
             fi
             if [ "$GITHUB_SHA" != "$remote_master" ]; then
               echo "- Notice: master advanced after the final pre-deploy check; the approved workflow SHA remains the deployed source."
