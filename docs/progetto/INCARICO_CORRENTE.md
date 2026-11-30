@@ -8,6 +8,14 @@ Progetto nella issue #373 (commento 7260145442), decisioni di Diego in chat (com
 
 Autorizzati: ramo `claude/`, commit, push e PR in bozza. Esclusi: merge e deploy di Functions, Rules e Hosting, che richiedono ordini separati nell'ordine Functions, Rules, Hosting; dati reali.
 
+<a id="rilascio-1301-incarico-2026-11-30"></a>
+
+## Rilascio Hosting 1.2.301 — Tessera PDF su iPhone e pulizia locale al logout, confezione
+
+Richiesta di Codex nella PR #382 (commento 7270650307): Diego ha autorizzato in chat il merge della #382 e il deploy Hosting; Diego conferma a Claude Code in chat del 30/11 la confezione della 1.2.301. Claude Code è l'unico scrittore; Codex rivede. Base `master` `8e467bf139a4b8abc24cc0ef79719f0241476142`, che contiene la #382 (Tessera PDF su iPhone) e la #383 (pulizia locale al logout, PR-C della issue #373).
+
+Autorizzati: confezione e versione 1.2.301 con la procedura ordinaria (snapshot pre-bump, versione canonica, riesame del catalogo guida, derivati offline), ramo `claude/`, commit, push e PR. Merge e Hosting restano a Codex con le autorizzazioni di Diego. Esclusi: Rules, Functions, migrazioni, dati reali e la #384, che segue il proprio rilascio. [Esiti](../evidenze/COLLAUDI.md#rilascio-1301-verifiche-2026-11-30), [stato](STATO.md#rilascio-1301-stato-2026-11-30).
+
 <a id="tessera-pdf-iphone-2026-11-29"></a>
 
 ## Tessera digitale in PDF su iPhone — diagnosi e correzione, solo preparazione

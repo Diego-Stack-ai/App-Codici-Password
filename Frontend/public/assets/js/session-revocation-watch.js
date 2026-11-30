@@ -1,5 +1,5 @@
 import {doc, onSnapshot, signOut} from '/assets/js/vendor/firebase-runtime.js';
-import {auth, db} from './firebase-config.js?v=1.2.300';
+import {auth, db} from './firebase-config.js?v=1.2.301';
 
 // Revoca globale (PR-B, issue #373). Ascolta sessionRevocations/{uid}: se la revoca è
 // successiva al login di questa sessione, esce con la pulizia ordinaria. Rules e callable

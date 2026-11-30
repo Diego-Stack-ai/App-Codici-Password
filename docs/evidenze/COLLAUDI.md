@@ -33,6 +33,20 @@ Base `97cb8a58`. Solo dati sintetici: emulatori di Firestore e Storage, Function
   - In questo container l'emulatore delle Functions richiede il preload `scripts/storage-emulator-loopback-dispatcher.cjs` (`NODE_OPTIONS`, `STORAGE_EMULATOR_LOOPBACK_DIRECT=1`), già usato dai test di Storage, perché il proxy di rete blocca le chiamate verso l'emulatore.
 - **Limiti.** Dispositivi fisici non provati. La coda offline cifrata (`codex-offline-queue-<uid>`) non è esercitata in questo collaudo: si prova la sola cache Firestore.
 
+<a id="rilascio-1301-verifiche-2026-11-30"></a>
+
+## 30/11/2026 — Rilascio 1.2.301: confezione e verifiche locali
+
+Candidata di confezione, **non distribuita**. Base `master` `8e467bf1`. Mandato: [INCARICO_CORRENTE](../progetto/INCARICO_CORRENTE.md#rilascio-1301-incarico-2026-11-30).
+
+- **Contenuto.** Diff pubblico produzione (`97cb8a58`, 1.2.300) → `master`: 6 file, +131/−31. Per la #382: `digital-card-pdf.js`, `profilo-dashboard.js`, `translations/profile.js`. Per la #383: `local-vault-material.js` (nuovo), `logout-session.js`, una voce in `offline-assets.js`. Nessun cambio a Rules, Functions o Storage.
+- **Versione.** `npm run version:patch`: 1.2.300 → 1.2.301, 312 riferimenti asset uniformati in 115 file applicativi; `version:check` coerente. Il catalogo della guida resta a contenuto 16 con `reviewedAppVersion` 1.2.301: il contenuto del catalogo non cambia, e la Tessera in PDF resta fuori dalla guida in app, come nella 1.2.300.
+- **Snapshot pre-bump.** 377 file pubblici copiati prima del bump e confrontati dopo la normalizzazione delle stringhe di versione: **0 differenze funzionali**, nessun file aggiunto o rimosso.
+- **Manifest.** `release:manifest` e `release:verify` in locale: 1.2.301, 377 file.
+- **Verifiche locali sul ramo di confezione (tutte verdi):** `test:offline`, `test:performance-budget`, `test:static-references`, `test:js-syntax`, `test:company-pdf`, `test:i18n`, `test:ui-translations`, `test:ui-topology`, `test:page-shells`, `test:html-purity`, `test:css`, `test:lightweight`, `test:profile`, `test:security`, `test:dependencies`, `test:navigation`, `test:data-access`, `test:icons`, `test:guide`, `test:crypto`, `test:release-hardening`, `test:docs`. La CI completa della PR resta il riferimento per la suite intera.
+
+**Limiti.** La prova fisica della Tessera PDF su **Safari iPhone** è **aperta**: i test in Chromium con iPhone emulato non la sostituiscono. Nessuna migrazione, modifica a Rules o Functions, o dato reale. La revoca globale (PR #384) non è inclusa.
+
 <a id="tessera-pdf-iphone-2026-11-29"></a>
 
 ## 29/11/2026 — Tessera digitale in PDF su iPhone (issue #381)

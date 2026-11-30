@@ -20,7 +20,7 @@
  */
 
 import { doc, updateDoc } from "/assets/js/vendor/firebase-runtime.js";
-import { auth, db } from '../../firebase-config.js?v=1.2.300';
+import { auth, db } from '../../firebase-config.js?v=1.2.301';
 import { showToast } from '../../ui-core-v129.js';
 import { t } from '../../translations.js';
 import { createProfileItemId } from './profile-model.js';

@@ -8,6 +8,14 @@
 
 Seconda parte del piano Secret Key (issue #373). «Disconnetti tutte le postazioni» registra il confine della revoca; Rules Firestore e Storage e tutte le callable, salvo le esclusioni decise, respingono i token precedenti; l'app esce da sola quando arriva una revoca. Collaudo sintetico in emulatore verde ([esiti](../evidenze/COLLAUDI.md#revoca-globale-2026-11-29)). Nulla è pubblicato: Functions, Rules e Hosting richiedono ordini separati.
 
+<a id="rilascio-1301-stato-2026-11-30"></a>
+
+## APP 1.2.301 — candidata di confezione, non distribuita
+
+Produzione è la **1.2.300**, pubblicata solo Hosting dal sorgente `97cb8a58` (run 46241822781, 29/11). Su [mandato](INCARICO_CORRENTE.md#rilascio-1301-incarico-2026-11-30) è confezionata la 1.2.301 con due correzioni già in `master`: la **Tessera PDF su iPhone** (PR #382: Prepara passa dallo sblocco normale, il riquadro sopravvive ai ridisegni, sul telefono che condivide file resta solo Condividi e Scarica ricompare se la condivisione fallisce) e la **pulizia locale al logout** (PR #383: al logout esplicito si rimuove il materiale di sblocco del solo account che esce; cache Firestore conservata). Il bump cambia soltanto le stringhe di versione. [Esiti e limiti](../evidenze/COLLAUDI.md#rilascio-1301-verifiche-2026-11-30).
+
+Merge, CI su `master`, Hosting e verifica pubblica restano a Codex. La prova fisica su Safari iPhone resta **aperta**. La revoca globale (PR #384) non fa parte di questo rilascio.
+
 <a id="tessera-pdf-iphone-2026-11-29"></a>
 
 ## Tessera PDF su iPhone — correzione in PR in bozza
