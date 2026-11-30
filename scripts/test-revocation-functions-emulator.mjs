@@ -85,6 +85,10 @@ try {
     // 3. Revoca reale da un secondo login (altro dispositivo).
     await sleep(1100);
     const second = await signIn();
+    // Il confine di Firebase è in secondi e lo stesso secondo del login resta valido (come
+    // checkRevoked): si attende il secondo successivo, così la sessione che revoca è sempre
+    // anteriore al confine e il passo 4 non dipende dall'istante della CI.
+    await sleep(1100);
     const revoke = await callable('revokeAllSessions', second.idToken);
     assert.equal(revoke.status, 200, JSON.stringify(revoke));
     assert.deepEqual(revoke.result, {ok: true, alreadyRevoked: false});
@@ -92,6 +96,8 @@ try {
     assert.ok(Number.isSafeInteger(saved?.validAfterSeconds));
     const userRecord = await auth.getUser(uid);
     assert.equal(saved.validAfterSeconds, Math.floor(Date.parse(userRecord.tokensValidAfterTime) / 1000));
+    assert.ok(JSON.parse(Buffer.from(second.idToken.split('.')[1], 'base64url')).auth_time < saved.validAfterSeconds,
+        'la sessione che revoca precede il confine');
     step('revokeAllSessions reale: confine salvato uguale a tokensValidAfterTime', saved.validAfterSeconds);
 
     // 4. Idempotenza: un nuovo tentativo dalla sessione revocata non rinnova la revoca.
