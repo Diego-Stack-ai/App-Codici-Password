@@ -2,6 +2,12 @@
 
 <a id="stato-corrente"></a>
 
+<a id="profilo-scheda-pdf-2026-11-30"></a>
+
+## Profilo — Scheda PDF come quella aziendale, PR in bozza
+
+Nel Profilo la Scheda PDF lascia la Tessera digitale e ha una linguetta sua, ordinata come quella di Dati azienda, con scelta dei dati indipendente dalla Tessera ([decisione](DECISIONI.md#profilo-scheda-pdf-2026-11-30)). Collaudo sintetico in Chromium, anche con iPhone emulato e nella cornice della Vault ([esiti](../evidenze/COLLAUDI.md#profilo-scheda-pdf-2026-11-30)). Non distribuita: serve una versione nuova; la prova su Safari iPhone reale resta da fare.
+
 <a id="rilascio-1301-stato-2026-11-30"></a>
 
 ## APP 1.2.301 — candidata di confezione, non distribuita

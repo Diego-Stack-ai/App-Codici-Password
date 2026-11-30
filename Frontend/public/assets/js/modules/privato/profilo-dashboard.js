@@ -46,6 +46,7 @@ export function activateProfileTab(name) {
         panel.classList.toggle('hidden', panel.dataset.profileTab !== name);
     });
     sessionStorage.setItem('profile-active-tab', name);
+    syncProfilePdf(name);
     _callbacks?.onTabActivated?.(name);
 }
 
@@ -123,40 +124,35 @@ function qrChoice(label, checked, onChange, warning = '') {
     ]);
 }
 
-let disposeCardPdf = null, cardPdfGeneration = 0, cardPdfRoot = null, cardPdfKey = null;
+let disposeCardPdf = null, cardPdfGeneration = 0;
 
-// Stessa sorgente della vCard della Tessera (getProfileVCard): dati del profilo con la
-// foto mostrata, scelte della Tessera, contatti e campi personalizzati.
+// Scheda PDF del profilo, nella sua linguetta come la scheda aziendale: profilo, contatti,
+// indirizzi e campi personalizzati letti al momento di Prepara. La scelta dei dati sta nel
+// pannello ed è indipendente da quella della Tessera.
 function cardPdfSource() {
     const state = _getState();
     return {
         userData: {...state.currentUserData, photoURL: document.getElementById('profile-avatar')?.getAttribute('src') || state.currentUserData?.photoURL},
-        inclusions: state.qrCodeInclusions,
         options: {contactPhones: state.contactPhones, contactEmails: state.contactEmails, userAddresses: state.userAddresses,
             customFields: (state.customWidgets || []).flatMap(widget => widget.fields || [])}
     };
 }
 
-function mountCardPdf(previewSection) {
+// Montata quando si apre la linguetta, rimossa (PDF preparato compreso) quando si cambia
+// linguetta, come nella scheda aziendale. I ridisegni della Tessera non la toccano (issue #381).
+function syncProfilePdf(name) {
+    const root = document.getElementById('profile-pdf-summary');
+    if (name !== 'pdf-summary' || !root || !_getState) {
+        disposeCardPdf?.(); disposeCardPdf = null; cardPdfGeneration++;
+        return;
+    }
+    if (disposeCardPdf && root.querySelector('[data-digital-card-pdf]')) return;
+    disposeCardPdf?.(); disposeCardPdf = null;
     const generation = ++cardPdfGeneration;
     import('./digital-card-pdf.js').then(({mountDigitalCardPdf}) => {
-        if (generation !== cardPdfGeneration || !previewSection.isConnected) return;
-        disposeCardPdf = mountDigitalCardPdf(previewSection, {getSource: cardPdfSource});
+        if (generation !== cardPdfGeneration || !root.isConnected) return;
+        disposeCardPdf = mountDigitalCardPdf(root, {getSource: cardPdfSource});
     }).catch(error => console.warn('[CARD PDF] Modulo non disponibile.', error?.message));
-}
-
-// Il riquadro PDF sopravvive ai ridisegni della Tessera (caricamento dei widget, cambio di
-// linguetta) finché i dati che entrerebbero nel PDF restano identici (issue #381). Cambiata la
-// selezione o i dati, il PDF preparato viene azzerato e il riquadro rimontato.
-function cardPdfRootFor() {
-    let key = null;
-    try { key = JSON.stringify(cardPdfSource()); } catch { key = null; }
-    if (key && key === cardPdfKey && cardPdfRoot?.querySelector('[data-digital-card-pdf]') && disposeCardPdf) return cardPdfRoot;
-    disposeCardPdf?.(); disposeCardPdf = null; cardPdfGeneration++;
-    cardPdfKey = key;
-    cardPdfRoot = createElement('div', { className: 'digital-card-pdf-root' });
-    mountCardPdf(cardPdfRoot);
-    return cardPdfRoot;
 }
 
 export function renderDigitalCard() {
@@ -180,7 +176,6 @@ export function renderDigitalCard() {
                 value => _callbacks.setWidgetFieldQr(widget.id, field.id, value))))
     ];
     const qrWrapper = document.querySelector('.qr-code-wrapper');
-    const pdfRoot = cardPdfRootFor();
     setChildren(container, [
         createElement('div', { className: 'digital-card-layout' }, [
             createElement('section', { className: 'form-card digital-card-preview' }, [
@@ -195,8 +190,7 @@ export function renderDigitalCard() {
                 }),
                 createElement('div', { className: 'digital-card-actions' }, [
                     createElement('button', { className: 'btn-upload-trigger', 'data-contact-export': '', textContent: t('contact_export_entry'), onclick: () => _callbacks.downloadVCard() })
-                ]),
-                pdfRoot
+                ])
             ]),
             createElement('section', { className: 'form-card digital-card-fields' }, [
                 createElement('h2', { className: 'form-section-title', textContent: t('digital_card_included_data') }),

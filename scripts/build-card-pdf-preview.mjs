@@ -53,26 +53,14 @@ const page = `<!doctype html>
 <body>
 <main>
   <p class="banner">Pagina di collaudo della PR #380 — solo dati sintetici, nessun servizio collegato. Commit <code>${sha}</code>.</p>
-  <h1>Tessera digitale — PDF</h1>
-  <fieldset id="choices">
-    <legend>Dati della Tessera da includere</legend>
-    <label><input type="checkbox" name="photo" checked> Foto (sintetica)</label>
-    <label><input type="checkbox" name="nome" checked> Nome e cognome</label>
-    <label><input type="checkbox" name="cf" checked> Codice fiscale</label>
-    <label><input type="checkbox" name="nascita"> Data e luogo di nascita</label>
-    <label><input type="checkbox" name="phone" checked> Telefono (Cellulare)</label>
-    <label><input type="checkbox" name="email" checked> Email (Lavoro)</label>
-    <label><input type="checkbox" name="address"> Indirizzo (Residenza)</label>
-    <label><input type="checkbox" name="custom" checked> Campo personalizzato «Club»</label>
-  </fieldset>
+  <h1>Profilo — Scheda PDF</h1>
   <section class="expect">
     <h2>Cosa verificare nel PDF</h2>
-    <p><strong>Devono esserci</strong> solo i dati spuntati qui sopra, e la foto (quadrato rosso e blu) solo se spuntata.</p>
-    <p id="expected"></p>
-    <p><strong>Non devono mai esserci:</strong> SEGRETO-PIN, SEGRETO-CIFRATO, il secondo telefono +39 333 000 0002, esclusa@example.invalid.</p>
+    <p><strong>Devono esserci</strong> solo i gruppi spuntati in «Dati da includere» nel riquadro qui sotto; la foto (quadrato rosso e blu) solo se spuntata.</p>
+    <p><strong>Non devono mai esserci:</strong> SEGRETO-PIN, SEGRETO-CIFRATO.</p>
   </section>
   <div id="panel"></div>
-  <p class="note">Su iPhone: «Prepara PDF», poi «Condividi PDF» apre il menu nativo; «Scarica PDF» resta disponibile. Lingua: aggiungi <code>?lang=en</code> all'indirizzo.</p>
+  <p class="note">Su iPhone: «Prepara PDF», poi «Condividi PDF» apre il menu nativo. Lingua: aggiungi <code>?lang=en</code> all'indirizzo.</p>
 </main>
 <script type="module" src="collaudo.js"></script>
 </body>
@@ -83,12 +71,15 @@ const css = `:root{color-scheme:light dark;--bg:#f5f6f8;--fg:#18202b;--card:#fff
 body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.45 -apple-system,system-ui,sans-serif}
 main{max-width:40rem;margin:0 auto;padding:16px}
 .banner{padding:.6rem .8rem;border:1px solid var(--accent);border-radius:.6rem;font-size:.85rem}
-fieldset,.expect,.digital-card-pdf{background:var(--card);border:1px solid var(--line);border-radius:.8rem;padding:.8rem;margin:0 0 1rem}
-fieldset label{display:flex;gap:.6rem;align-items:center;min-height:44px}
-.digital-card-actions{display:flex;flex-wrap:wrap;gap:.6rem}
-.digital-card-actions button{min-height:44px;padding:0 1rem;border-radius:.6rem;border:1px solid var(--accent);background:var(--accent);color:#fff;font:inherit}
-.digital-card-actions button:disabled{opacity:.45}
-.digital-card-warning{font-size:.9rem}.note{font-size:.85rem}
+.expect,.company-pdf-card{background:var(--card);border:1px solid var(--line);border-radius:.8rem;padding:.8rem;margin:0 0 1rem}
+.company-pdf-card{display:grid;gap:1rem}.company-pdf-description{margin:0}
+.company-pdf-choices{display:flex;flex-wrap:wrap;gap:.4rem 1.2rem;border:1px solid var(--line);border-radius:.6rem;padding:.6rem}
+.company-pdf-choices label{display:flex;gap:.5rem;align-items:center;min-height:44px}
+.company-pdf-actions{display:flex;flex-wrap:wrap;gap:.6rem}
+.company-profile-action{min-height:44px;padding:0 1rem;border-radius:.6rem;border:1px solid var(--accent);background:var(--card);color:var(--fg);font:inherit}
+.company-profile-action:disabled{opacity:.45}
+.company-pdf-preview dl{display:grid;grid-template-columns:minmax(110px,1fr) minmax(0,2fr);gap:.4rem 1rem;margin:0}
+.company-pdf-preview dd{margin:0}.note{font-size:.85rem}
 `;
 const boot = `import {mountDigitalCardPdf} from './assets/js/modules/privato/digital-card-pdf.js';
 // Foto sintetica disegnata sul dispositivo: nessuna richiesta di rete.
@@ -109,28 +100,10 @@ const options = {
 const custom = {label: 'Tessera club', qrLabel: 'Club', type: 'identifier', value: 'CLUB-42', includeInQr: true};
 const hidden = [{label: 'PIN', type: 'text', value: 'SEGRETO-PIN', includeInQr: true, sensitivity: 'secret'},
     {label: 'Cifrato', type: 'text', value: 'SEGRETO-CIFRATO', includeInQr: true, encrypted: true}];
-const form = document.getElementById('choices'), panel = document.getElementById('panel'), expected = document.getElementById('expected');
-let dispose = () => {};
-function source() {
-    const on = name => form.elements[name].checked;
-    const inclusions = {photo: on('photo'), nome: on('nome'), cf: on('cf'), nascita: on('nascita'),
-        phones: on('phone') ? ['p1'] : [], emails: on('email') ? ['e1'] : [], addresses: on('address') ? ['a1'] : []};
-    return {userData, inclusions, options: {...options, customFields: [...(on('custom') ? [custom] : []), ...hidden]}};
-}
-function describe() {
-    const on = name => form.elements[name].checked, items = [];
-    if (on('nome')) items.push('Mario Rossi'); if (on('cf')) items.push('RSSMRA80B01G224X');
-    if (on('nascita')) items.push('01/02/1980, Padova'); if (on('phone')) items.push('+39 333 000 0001');
-    if (on('email')) items.push('mario@example.invalid'); if (on('address')) items.push('Via Roma 1, 35100 Padova');
-    if (on('custom')) items.push('Club: CLUB-42');
-    expected.textContent = 'Attesi: ' + (items.join(' · ') || 'nessun dato (il PDF deve essere rifiutato)') + (on('photo') ? ' · con foto' : ' · senza foto');
-}
-function mount() {
-    dispose(); describe();
-    dispose = mountDigitalCardPdf(panel, {getSource: source, loadPhoto: syntheticPhoto});
-}
-form.addEventListener('change', mount);
-mount();
+const panel = document.getElementById('panel');
+// La scelta dei dati sta nel pannello, come nella scheda aziendale.
+const source = () => ({userData, options: {...options, customFields: [custom, ...hidden]}});
+mountDigitalCardPdf(panel, {getSource: source, loadPhoto: syntheticPhoto});
 `;
 const firebaseJson = {hosting: {public: 'public', ignore: ['firebase.json'], headers: [{source: '**', headers: [
     {key: 'Content-Security-Policy', value: "default-src 'self'; connect-src 'self'; img-src 'self' blob: data:; style-src 'self'; script-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"},
