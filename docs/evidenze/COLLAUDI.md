@@ -1,5 +1,22 @@
 # Collaudi
 
+<a id="tessera-pdf-iphone-2026-11-29"></a>
+
+## 29/11/2026 — Tessera digitale in PDF su iPhone (issue #381)
+
+Base `97cb8a58`. Solo dati sintetici, Auth e Firestore in emulatore (progetto `demo-vault-census`), nessuna rete esterna raggiunta.
+
+- **Diagnosi.** Percorso reale: login, cornice `app.html`, profilo nella cornice, sblocco con la Master sintetica, Prepara PDF. Con il pannello strumentato, in Chromium desktop e con un iPhone emulato il PDF si prepara: l'unica rimozione registrata è il ridisegno della Tessera al caricamento, che rimonta il pannello. Il difetto fisico non si riproduce; WebKit non è installato nel banco.
+- **Causa più probabile, dal codice.** Il pannello della Tessera non chiama lo sblocco normale. A Prepara verifica soltanto lo stato locale del documento figlio (`isVaultUnlocked`: lease, permesso e visibilità della cornice). Se quello stato non è valido al tocco, si rimuove in silenzio. La scheda aziendale chiama invece `ensureUnlocked()` prima di preparare (`company-summary-panel.js`), che nella cornice rinnova chiave, permesso e lease.
+- **Correzione.** Prepara passa da `ensureVaultKeyMaterial()`. Un blocco azzera i byte, disattiva Scarica e Condividi e mostra «Vault bloccata»; un errore mostra il messaggio con un codice breve non sensibile, per esempio `FRAME_TIMEOUT`. Logout, cambio account e uscita dalla pagina rimuovono ancora il riquadro; nella cornice un blocco reale scarta l'intero documento del profilo. Scarica e Condividi restano senza attese prima dell'API nativa.
+- **Regressione.** `tests/digital-card-pdf.browser.test.mjs`: lo stato locale non valido al tocco viene rinnovato dallo sblocco normale e il PDF si prepara. Sul codice di `master` lo stesso test fallisce perché il riquadro sparisce. Gli altri casi coperti: Vault bloccata con sblocco annullato, blocco dopo la preparazione, blocco tra preparazione e tocco, logout, cambio account e `pagehide`.
+- **Cornice reale in emulatore.** `tests/digital-card-pdf.emulator.test.mjs` (`npm run test:digital-card-pdf-emulators`), desktop e iPhone emulato: Prepara produce il PDF; Scarica passa dalla conferma sensibile della cornice (Master, poi conferma) e scarica `tessera-digitale.pdf`; il blocco reale scarta il documento del profilo.
+- **Prova fisica di Diego (29/11, iPhone, 1.2.300).** Una volta Prepara funziona: Condividi chiede la Master, mostra «Esportazione pronta» e apre il menu nativo, con Salva su File; Scarica salva senza indicare dove. Altre volte, anche dopo aver cambiato le scelte dei dati inclusi, Prepara fa sparire il riquadro, che ricompare cambiando linguetta. Il rapporto delle prestazioni dal telefono non mostra navigazioni né ricaricamenti al tocco; il profilo ha impiegato fino a 11,2 s per aprirsi.
+- **Secondo meccanismo, riprodotto.** Il caricamento in background dei widget e il cambio di linguetta ridisegnano la Tessera (`renderDigitalCard`), che scartava il riquadro e il PDF in preparazione e ne montava uno nuovo e vuoto. In emulatore è successo con un tocco dato prima della fine del caricamento. Correzione in `profilo-dashboard.js`: il riquadro resta finché i dati che entrerebbero nel PDF sono identici; se cambiano, il PDF viene azzerato e il riquadro rimontato. Il controllo «cambio di linguetta, PDF ancora pronto» nel collaudo in emulatore fallisce sul codice di `master` (riquadro vuoto) e passa con la correzione.
+- **Pulsanti sul telefono** ([decisione](../progetto/DECISIONI.md#tessera-pdf-pulsanti-2026-11-29)). Nel test browser, con un iPhone emulato: dove la condivisione di file è disponibile si vede solo Condividi e il messaggio invita a condividere o salvare in File; dove non lo è resta Scarica e il PDF si scarica.
+- **Condivisione fallita sul telefono** (riesame Codex sulla #382). Se Condividi PDF fallisce per un motivo diverso dall'annullamento, Scarica PDF ricompare e scarica il PDF già preparato; se l'utente annulla il menu, Scarica resta nascosto e il PDF resta pronto. Il nuovo test browser fallisce sul codice precedente e passa con la correzione.
+- **Limiti.** Chromium non è Safari. La chiusura della #381 richiede la prova fisica su iPhone. Se il difetto persiste, il messaggio sotto i pulsanti ora indica il codice della causa.
+
 <a id="logout-pulizia-locale-2026-11-29"></a>
 
 ## 29/11/2026 — Secret Key, PR-C: pulizia locale al logout
