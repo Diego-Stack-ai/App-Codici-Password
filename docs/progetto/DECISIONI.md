@@ -1,5 +1,16 @@
 # Decisioni
 
+<a id="secret-key-revoca-busta-2026-11-29"></a>
+
+## 29/11/2026 — Secret Key: revoca e busta, decisioni di progetto
+
+Fonte: Diego in chat, sul progetto di Claude per PR-B e PR-A (issue #373, commenti 7260145442 e 7260509193).
+
+1. **Esclusioni dalla revoca globale:** `cryptoPublicKeys`, `vaultFramePolicy`, Storage `app-media`, `vaultRecoveryLocks` e la callable `recoverMfaWithCode`. `revokeAllSessions` resta richiamabile e idempotente.
+2. **Impronta della Vault (`authHash`) per gli utenti esistenti:** registrazione prima di attivare le Rules della nuova busta, solo con autenticazione appena fatta, automatica al primo sblocco dopo il rilascio, con evento di audit. Le Rules si attivano solo quando il censimento conferma la registrazione di tutti gli account attivi.
+3. **Storico della busta:** ultime 5 versioni, ripristino solo con prova di possesso.
+4. **Ordine:** prima la PR-B (revoca), poi la PR-A (busta), ciascuna con mandato, collaudo e pubblicazione separati.
+
 <a id="rilascio-1301-decisione-2026-11-30"></a>
 
 ## 30/11/2026 — rilascio Hosting 1.2.301 con Tessera PDF su iPhone e pulizia al logout

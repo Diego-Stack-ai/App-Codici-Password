@@ -2,6 +2,12 @@
 
 <a id="stato-corrente"></a>
 
+<a id="revoca-globale-2026-11-29"></a>
+
+## Secret Key, PR-B — revoca globale in PR in bozza
+
+Seconda parte del piano Secret Key (issue #373). «Disconnetti tutte le postazioni» registra il confine della revoca; Rules Firestore e Storage e tutte le callable, salvo le esclusioni decise, respingono i token precedenti; l'app esce da sola quando arriva una revoca. Collaudo sintetico in emulatore verde ([esiti](../evidenze/COLLAUDI.md#revoca-globale-2026-11-29)). Nulla è pubblicato: Functions, Rules e Hosting richiedono ordini separati.
+
 <a id="rilascio-1301-stato-2026-11-30"></a>
 
 ## APP 1.2.301 — candidata di confezione, non distribuita

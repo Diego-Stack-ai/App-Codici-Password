@@ -1,0 +1,153 @@
+import assert from 'node:assert/strict';
+import {randomUUID} from 'node:crypto';
+import {createRequire} from 'node:module';
+
+// PR-B (issue #373): collaudo della revoca globale con le Functions REALI in emulatore
+// (Auth, Firestore, Functions; progetto demo). Avvio:
+//   node scripts/run-functions-emulator-local.mjs --revocation
+// Solo identità sintetiche create qui e rimosse alla fine; nessun progetto reale.
+assert.equal(process.env.FIREBASE_AUTH_EMULATOR_HOST, '127.0.0.1:9099', 'Auth emulator is required');
+assert.equal(process.env.FIRESTORE_EMULATOR_HOST, '127.0.0.1:8080', 'Firestore emulator is required');
+const project = process.env.GCLOUD_PROJECT;
+assert.ok(project?.startsWith('demo-'), 'Only demo projects are allowed');
+const authBase = `http://${process.env.FIREBASE_AUTH_EMULATOR_HOST}`;
+const functionsBase = `http://127.0.0.1:5001/${project}/europe-west1`;
+const firestoreBase = `http://${process.env.FIRESTORE_EMULATOR_HOST}/v1/projects/${project}/databases/(default)/documents`;
+const require = createRequire(new URL('../functions/package.json', import.meta.url));
+const {initializeApp: adminApp, deleteApp: deleteAdminApp} = require('firebase-admin/app');
+const {getAuth: adminAuth} = require('firebase-admin/auth');
+const {getFirestore: adminFirestore} = require('firebase-admin/firestore');
+const {initializeApp, deleteApp} = await import('firebase/app');
+const {getAuth, connectAuthEmulator, signInWithEmailAndPassword} = await import('firebase/auth');
+const {initializeFirestore, connectFirestoreEmulator, doc, setDoc, getDocFromCache, disableNetwork, enableNetwork, terminate} = await import('firebase/firestore');
+
+const admin = adminApp({projectId: project}, 'revocation-collaudo');
+const auth = adminAuth(admin), db = adminFirestore(admin);
+const uid = `synthetic-revocation-${randomUUID()}`, email = `${uid}@example.invalid`, password = `Synthetic-${randomUUID()}`;
+const results = [];
+const step = (name, value) => {results.push(name); console.log(`ok - ${name}${value === undefined ? '' : ` (${value})`}`);};
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+async function signIn() {
+    const response = await fetch(`${authBase}/identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=demo-key`, {
+        method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify({email, password, returnSecureToken: true})});
+    const body = await response.json();
+    assert.equal(response.ok, true, JSON.stringify(body));
+    return body;
+}
+async function callable(name, idToken, data = {}) {
+    const response = await fetch(`${functionsBase}/${name}`, {method: 'POST',
+        headers: {'content-type': 'application/json', 'x-firebase-appcheck': attestation,
+            ...(idToken ? {authorization: `Bearer ${idToken}`} : {})},
+        body: JSON.stringify({data})});
+    const body = await response.json().catch(() => ({}));
+    return {status: response.status, result: body.result, error: body.error};
+}
+// Attestazione App Check accettata dall'emulatore (come in test-vault-account-functions-emulator.mjs).
+const attestation = [Buffer.from('{"alg":"none"}').toString('base64url'),
+    Buffer.from(JSON.stringify({sub: project})).toString('base64url'), ''].join('.');
+const revokedError = outcome => outcome.error?.status === 'UNAUTHENTICATED' && outcome.error?.details?.reason === 'session-revoked';
+async function readOwnProfile(idToken) {
+    const response = await fetch(`${firestoreBase}/users/${uid}`, {headers: {authorization: `Bearer ${idToken}`}});
+    await response.arrayBuffer();
+    return response.status;
+}
+const revocation = async () => (await db.collection('sessionRevocations').doc(uid).get()).data();
+
+let clientRevoked, clientOther;
+try {
+    await auth.createUser({uid, email, password, emailVerified: true});
+    await db.doc(`users/${uid}`).set({email, passwordPolicyVersion: 1});
+
+    // 1. Prima della revoca: callable protetta raggiungibile (errore di dati, non di sessione), profilo leggibile.
+    const first = await signIn();
+    const before = await callable('applyPrivateQrSelection', first.idToken, {});
+    assert.equal(revokedError(before), false, JSON.stringify(before));
+    step('prima della revoca la callable protetta non è respinta per sessione', before.error?.status || before.status);
+    assert.equal(await readOwnProfile(first.idToken), 200);
+    step('prima della revoca il profilo è leggibile');
+
+    // 2. Due client sintetici dello stesso utente; il primo ha una scrittura in attesa, offline.
+    clientRevoked = initializeApp({apiKey: 'demo-key', projectId: project}, 'client-revocato');
+    connectAuthEmulator(getAuth(clientRevoked), authBase, {disableWarnings: true});
+    const revokedDb = initializeFirestore(clientRevoked, {});
+    connectFirestoreEmulator(revokedDb, '127.0.0.1', 8080);
+    await signInWithEmailAndPassword(getAuth(clientRevoked), email, password);
+    await disableNetwork(revokedDb);
+    const pendingRef = doc(revokedDb, 'users', uid, 'settings', 'pending-write');
+    let writeOutcome = 'pending';
+    const pendingWrite = setDoc(pendingRef, {value: 'scrittura-in-attesa'}).then(() => {writeOutcome = 'accepted';},
+        error => {writeOutcome = error?.code || 'rejected';});
+    const localBefore = (await getDocFromCache(pendingRef)).exists();
+    assert.equal(localBefore, true);
+    step('il client revocando ha una scrittura in attesa e la copia locale');
+
+    // 3. Revoca reale da un secondo login (altro dispositivo).
+    await sleep(1100);
+    const second = await signIn();
+    const revoke = await callable('revokeAllSessions', second.idToken);
+    assert.equal(revoke.status, 200, JSON.stringify(revoke));
+    assert.deepEqual(revoke.result, {ok: true, alreadyRevoked: false});
+    const saved = await revocation();
+    assert.ok(Number.isSafeInteger(saved?.validAfterSeconds));
+    const userRecord = await auth.getUser(uid);
+    assert.equal(saved.validAfterSeconds, Math.floor(Date.parse(userRecord.tokensValidAfterTime) / 1000));
+    step('revokeAllSessions reale: confine salvato uguale a tokensValidAfterTime', saved.validAfterSeconds);
+
+    // 4. Idempotenza: un nuovo tentativo dalla sessione revocata non rinnova la revoca.
+    const retry = await callable('revokeAllSessions', second.idToken);
+    assert.deepEqual(retry.result, {ok: true, alreadyRevoked: true});
+    assert.equal((await revocation()).validAfterSeconds, saved.validAfterSeconds);
+    assert.equal((await auth.getUser(uid)).tokensValidAfterTime, userRecord.tokensValidAfterTime);
+    step('nuovo tentativo dalla sessione revocata: «già revocata», confine e Auth invariati');
+
+    // 5. Token precedente respinto: callable protetta e lettura Firestore.
+    const after = await callable('applyPrivateQrSelection', first.idToken, {});
+    assert.equal(revokedError(after), true, JSON.stringify(after));
+    step('callable protetta con token precedente: unauthenticated / session-revoked');
+    assert.equal(await readOwnProfile(first.idToken), 403);
+    step('lettura Firestore con token precedente: 403');
+
+    // 6. Il recupero MFA conserva il proprio flusso anche con una sessione revocata.
+    const mfa = await callable('recoverMfaWithCode', first.idToken, {email: '', recoveryCode: ''});
+    assert.equal(revokedError(mfa), false, JSON.stringify(mfa));
+    assert.equal(mfa.error?.status, 'INVALID_ARGUMENT', JSON.stringify(mfa));
+    step('recupero MFA con sessione revocata: proprio controllo dei dati, nessun blocco di sessione');
+
+    // 7. Ritorno online del client revocato: la scrittura in attesa non raggiunge il server.
+    await enableNetwork(revokedDb);
+    for (let i = 0; i < 100 && writeOutcome === 'pending'; i++) await sleep(100);
+    await pendingWrite;
+    assert.equal(writeOutcome, 'permission-denied');
+    assert.equal((await db.doc(`users/${uid}/settings/pending-write`).get()).exists, false);
+    step('al ritorno online la scrittura in attesa è respinta (permission-denied) e il server non la contiene');
+    let localAfter;
+    try {localAfter = (await getDocFromCache(pendingRef)).exists();} catch {localAfter = false;}
+    assert.equal(localAfter, false);
+    step('la copia locale della scrittura respinta viene annullata dal SDK');
+
+    // 8. Nuovo login: tutto di nuovo accettato.
+    await sleep(1100);
+    const fresh = await signIn();
+    const renewed = await callable('applyPrivateQrSelection', fresh.idToken, {});
+    assert.equal(revokedError(renewed), false, JSON.stringify(renewed));
+    assert.equal(await readOwnProfile(fresh.idToken), 200);
+    step('nuovo login: callable e lettura accettate');
+
+    // 9. Un altro client dello stesso utente, aperto dopo la revoca, lavora normalmente.
+    clientOther = initializeApp({apiKey: 'demo-key', projectId: project}, 'client-nuovo');
+    connectAuthEmulator(getAuth(clientOther), authBase, {disableWarnings: true});
+    const otherDb = initializeFirestore(clientOther, {});
+    connectFirestoreEmulator(otherDb, '127.0.0.1', 8080);
+    await signInWithEmailAndPassword(getAuth(clientOther), email, password);
+    await setDoc(doc(otherDb, 'users', uid, 'settings', 'after-login'), {value: 1});
+    assert.equal((await db.doc(`users/${uid}/settings/after-login`).get()).exists, true);
+    step('client aperto dopo la revoca: la scrittura raggiunge il server');
+    console.log(`REVOCATION COLLAUDO: ${results.length} passi verdi`);
+} finally {
+    for (const client of [clientRevoked, clientOther]) if (client) await deleteApp(client).catch(() => {});
+    await db.recursiveDelete(db.doc(`users/${uid}`)).catch(() => {});
+    await db.doc(`sessionRevocations/${uid}`).delete().catch(() => {});
+    await auth.deleteUser(uid).catch(() => {});
+    await deleteAdminApp(admin);
+}

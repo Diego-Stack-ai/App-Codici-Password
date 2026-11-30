@@ -18,7 +18,8 @@ const testFiles = [
   resolve(projectRoot, 'tests', 'archive-guest-suspension.rules.test.mjs'),
   resolve(projectRoot, 'tests', 'invite-audit-ref.rules.test.mjs'),
   resolve(projectRoot, 'tests', 'invite-namespace.rules.test.mjs'),
-  resolve(projectRoot, 'tests', 'archive-purge-global-lock.rules.test.mjs')
+  resolve(projectRoot, 'tests', 'archive-purge-global-lock.rules.test.mjs'),
+  resolve(projectRoot, 'tests', 'session-revocation.rules.test.mjs')
 ];
 mkdirSync(configRoot, {recursive: true});
 

@@ -134,6 +134,14 @@ jobs:
         if: steps.scope.outputs.run_full_suite == 'true'
         run: npm test
 
+      # Revoca globale (issue #373, PR-B): callable reali in emulatore e scrittura offline del
+      # client revocato respinta al ritorno online. Limite proprio per non consumare il margine
+      # dei 45 minuti del job.
+      - name: Run global revocation collaudo with real Functions emulator
+        if: steps.scope.outputs.run_full_suite == 'true'
+        timeout-minutes: 6
+        run: npm run test:revocation-functions-emulators
+
       - name: Verify canonical release version
         if: steps.scope.outputs.run_full_suite == 'true'
         run: npm run version:check
