@@ -1,5 +1,15 @@
 # Guida
 
+<a id="tessera-pdf-logout-guida-1301"></a>
+
+## Tessera in PDF sul telefono e uscita — preparati per la 1.2.301
+
+**Non ancora pubblicati**: queste correzioni sono nella candidata 1.2.301.
+
+**Tessera in PDF** (Profilo → Tessera digitale). **Prepara PDF** chiede lo sblocco della Vault come le altre esportazioni, se serve. Il riquadro resta al suo posto anche quando la Tessera si aggiorna. Sul telefono che sa condividere file compare solo **Condividi PDF**; se la condivisione non riesce, ricompare **Scarica PDF** per lo stesso file. Se blocchi la Vault, il PDF preparato viene cancellato e il riquadro te lo dice.
+
+**Esci.** All'uscita esplicita l'app cancella da questo dispositivo il materiale di sblocco della Vault del solo account che esce; gli altri account dello stesso browser non cambiano. Al prossimo accesso la Vault chiede di nuovo la Master.
+
 <a id="tessera-pdf-censimento-guida-1300"></a>
 
 ## Tessera in PDF e Censimento formati Vault — preparati per la 1.2.300
