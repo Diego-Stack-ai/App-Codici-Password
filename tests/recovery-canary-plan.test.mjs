@@ -19,7 +19,8 @@ const step = (value, name, job = 'deploy') => value.jobs[job].steps.find(item =>
 // The future fixture performs no I/O and does not depend on a private YAML file.
 function workflowFixture(hasMfaResponse) {
     const value = load(read('.github/workflows/firebase-deploy.yml'));
-    value.jobs.deploy.steps = value.jobs.deploy.steps.filter(item => item.name !== 'Recheck master and deploy Vault frame Firestore Rules only');
+    value.jobs.deploy.steps = value.jobs.deploy.steps.filter(item => item.name !== 'Recheck master and deploy Vault frame Firestore Rules only' &&
+        item.name !== 'Recheck master and deploy revokeAllSessions only');
     value.on.workflow_dispatch.inputs.release_scope.options = hasMfaResponse
         ? ['hosting', 'recovery-prerequisites-disabled', 'mfa-recovery-response']
         : ['hosting', 'recovery-prerequisites-disabled'];
@@ -174,4 +175,28 @@ test('writer census drift, gate activation and alternate rule/configuration targ
         value => { value.clientSource = value.clientSource.replace('COMPLETE_RECOVERY_ENABLED = false', 'COMPLETE_RECOVERY_ENABLED = true'); },
         value => { value.configuration.firestore.database = 'alternate'; }, value => { value.configuration.storage.rules = 'other.rules'; }
     ]) { const value = input(); mutate(value); assert.throws(() => verifyRecoveryCanaryContract(value)); }
+});
+
+test('the revokeAllSessions scope deploys exactly that callable and only on its own scope', () => {
+    const source = read('.github/workflows/firebase-deploy.yml');
+    assert.equal(verifyRecoveryCanaryWorkflow(source), true);
+    const revokeName = 'Recheck master and deploy revokeAllSessions only';
+    for (const [before, after] of [
+        ['--only functions:revokeAllSessions', '--only functions'],
+        ['--only functions:revokeAllSessions', '--only functions:revokeAllSessions,functions:recoverMfaWithCode'],
+        ["if: inputs.release_scope == 'revoke-all-sessions'", 'if: always()'],
+        ['|vault-frame-rules|revoke-all-sessions)', '|vault-frame-rules)']
+    ]) {
+        assert.ok(source.includes(before), before);
+        assert.throws(() => verifyRecoveryCanaryWorkflow(source.replace(before, after)), undefined, before);
+    }
+    for (const mutate of [
+        value => {value.on.workflow_dispatch.inputs.release_scope.options.pop();},
+        value => {value.jobs.deploy.steps = value.jobs.deploy.steps.filter(item => item.name !== revokeName);},
+        value => {const revoke = value.jobs.deploy.steps.find(item => item.name === revokeName); value.jobs.deploy.steps.push({...revoke});},
+        value => {const options = value.on.workflow_dispatch.inputs.release_scope.options; options.splice(options.indexOf('vault-frame-rules'), 1);}
+    ]) {
+        const value = load(source); mutate(value);
+        assert.throws(() => verifyRecoveryCanaryWorkflow(yaml(value)));
+    }
 });
