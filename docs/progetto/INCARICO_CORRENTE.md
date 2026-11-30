@@ -8,6 +8,14 @@ Progetto nella issue #373 (commento 7260145442), decisioni di Diego in chat (com
 
 Autorizzati: ramo `claude/`, commit, push e PR in bozza. Esclusi: merge e deploy di Functions, Rules e Hosting, che richiedono ordini separati nell'ordine Functions, Rules, Hosting; dati reali.
 
+<a id="tessera-pdf-iphone-2026-11-29"></a>
+
+## Tessera digitale in PDF su iPhone — diagnosi e correzione, solo preparazione
+
+Issue #381 del 29/11/2026 (riscontro fisico di Diego sulla 1.2.300: su iPhone Prepara PDF fa sparire il riquadro); Diego conferma in chat la diagnosi. Claude Code è l'unico scrittore; Codex rivede. Base `master` `97cb8a5876351e55fd398e0e2d558852dce4a924`. Il perimetro è il pannello PDF della Tessera: sblocco normale a Prepara, controlli di sessione invariati, attivazione utente per la condivisione invariata, test di regressione. [Esiti e limiti](../evidenze/COLLAUDI.md#tessera-pdf-iphone-2026-11-29).
+
+Autorizzati: ramo `claude/`, commit, push e PR in bozza. Esclusi: merge, versione, deploy e dati reali.
+
 <a id="logout-pulizia-locale-2026-11-29"></a>
 
 ## Secret Key, PR-C — pulizia locale al logout, solo preparazione

@@ -11,6 +11,12 @@ Fonte: Diego in chat, sul progetto di Claude per PR-B e PR-A (issue #373, commen
 3. **Storico della busta:** ultime 5 versioni, ripristino solo con prova di possesso.
 4. **Ordine:** prima la PR-B (revoca), poi la PR-A (busta), ciascuna con mandato, collaudo e pubblicazione separati.
 
+<a id="tessera-pdf-pulsanti-2026-11-29"></a>
+
+## 29/11/2026 — Tessera PDF: sul telefono solo Condividi
+
+Fonte: Diego in chat, dopo la prova fisica su iPhone della 1.2.300. Sul telefono che condivide file si mostra solo **Condividi PDF**: il menu nativo offre anche «Salva su File», mentre Scarica salvava senza indicare dove. Dove la condivisione di file manca resta **Scarica PDF**, che torna disponibile anche se la condivisione rifiuta il file preparato. Sul PC restano entrambi. Aggiorna il requisito della #379 «download sempre disponibile»: resta sempre un modo per ottenere il file. Attuazione nella PR #382.
+
 <a id="logout-cache-firestore-2026-11-29"></a>
 
 ## 29/11/2026 — Logout: la cache Firestore dell'origine si conserva

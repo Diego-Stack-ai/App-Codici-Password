@@ -5,7 +5,7 @@ import {existsSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {deflateSync} from 'node:zlib';
-import {chromium} from 'playwright';
+import {chromium, devices} from 'playwright';
 import {PDFDocument, PDFName} from 'pdf-lib';
 import {extractPdfText} from './pdf-text.mjs';
 
@@ -30,19 +30,25 @@ let browser;
 const stubs = {
     '/assets/js/firebase-config.js': `export const auth = {get currentUser() {return window.__card.user;}};`,
     '/assets/js/vendor/firebase-runtime.js': `export function onAuthStateChanged(_auth, callback) {window.__card.authCallback = callback; return () => {};}`,
-    '/assets/js/modules/core/security-manager.js': `export function isVaultUnlocked() {return window.__card.unlocked;}`,
+    // ensureVaultKeyMaterial imita lo sblocco normale: nella cornice rinnova lo stato locale del figlio;
+    // con la Vault davvero bloccata e lo sblocco annullato fallisce come il modale annullato.
+    '/assets/js/modules/core/security-manager.js': `export function isVaultUnlocked() {return window.__card.unlocked;}
+export async function ensureVaultKeyMaterial() {window.__card.ensures++;
+    if (window.__card.vaultLocked) throw Error('Chiave di crittografia non fornita.');
+    window.__card.unlocked = true; return 'material';}`,
     '/assets/js/modules/core/vault-frame-client.js': `export function executeFrameNativeAction(target, action) {
         window.__card.native.push(target.scope); return action(target.snapshotBytes);}`,
     '/assets/js/translations.js': `export function t(key) {return key;}`
 };
 const page = `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script type="module">
-  window.__card = {user: {uid: 'synthetic'}, unlocked: true, native: [], shares: [], authCallback: null};
+  window.__card = {user: {uid: 'synthetic'}, unlocked: true, vaultLocked: false, ensures: 0, native: [], shares: [], authCallback: null};
   const params = new URLSearchParams(location.search);
   if (params.get('share') === 'yes') {
     navigator.canShare = data => Array.isArray(data?.files) && data.files[0]?.type === 'application/pdf';
     navigator.share = async data => {window.__card.shares.push({name: data.files[0].name, title: data.title, size: data.files[0].size,
       activation: navigator.userActivation?.isActive ?? null});
-      if (params.get('cancel') === 'yes') throw new DOMException('cancel', 'AbortError');};
+      if (params.get('cancel') === 'yes') throw new DOMException('cancel', 'AbortError');
+      if (params.get('shareFail') === 'yes') throw new DOMException('denied', 'NotAllowedError');};
   } else {navigator.canShare = undefined; navigator.share = undefined;}
   const photo = params.get('photo') === 'yes';
   const source = {userData: {nome: 'Mario', cognome: 'Rossi', photoURL: '${PHOTO_URL}',
@@ -61,8 +67,8 @@ before(async () => {
 });
 after(async () => {await browser?.close();});
 
-async function open({share = false, photo = false, cf = false, cancel = false, photoFails = false} = {}) {
-    const context = await browser.newContext({acceptDownloads: true});
+async function open({share = false, photo = false, cf = false, cancel = false, photoFails = false, phone = false, shareFail = false} = {}) {
+    const context = await browser.newContext({acceptDownloads: true, ...(phone ? devices['iPhone 13'] : {})});
     const tab = await context.newPage(), errors = [];
     tab.on('pageerror', error => errors.push(error.message));
     await context.route('**/*', async route => {
@@ -79,7 +85,7 @@ async function open({share = false, photo = false, cf = false, cancel = false, p
         const type = file.endsWith('.js') ? 'text/javascript' : file.endsWith('.ttf') ? 'font/ttf' : 'application/octet-stream';
         return route.fulfill({contentType: type, body: await readFile(file)});
     });
-    const query = new URLSearchParams({share: share ? 'yes' : 'no', photo: photo ? 'yes' : 'no', cf: cf ? 'yes' : 'no', cancel: cancel ? 'yes' : 'no'});
+    const query = new URLSearchParams({share: share ? 'yes' : 'no', photo: photo ? 'yes' : 'no', cf: cf ? 'yes' : 'no', cancel: cancel ? 'yes' : 'no', shareFail: shareFail ? 'yes' : 'no'});
     await tab.goto(`${origin}/card.html?${query}`);
     await tab.waitForFunction(() => window.__card?.ready === true);
     return {context, tab, errors};
@@ -152,6 +158,54 @@ test('native share receives the PDF file inside the click gesture, download stay
     } finally {await context.close();}
 });
 
+test('on a phone that shares files only Share is shown, and it offers saving the PDF', async () => {
+    const {context, tab, errors} = await open({share: true, phone: true});
+    try {
+        assert.equal(await button(tab, 'digital_card_pdf_download').isVisible(), false);
+        await prepare(tab, 'digital_card_pdf_ready_share_only');
+        await button(tab, 'digital_card_pdf_share').tap();
+        await tab.waitForFunction(() => window.__card.shares.length === 1);
+        assert.equal(await button(tab, 'digital_card_pdf_download').isVisible(), false);
+        assert.deepEqual(errors, []);
+    } finally {await context.close();}
+});
+
+test('on a phone without file sharing Download stays the way to get the PDF', async () => {
+    const {context, tab} = await open({phone: true});
+    try {
+        assert.equal(await button(tab, 'digital_card_pdf_download').isVisible(), true);
+        await prepare(tab, 'digital_card_pdf_ready_download');
+        await downloaded(tab);
+    } finally {await context.close();}
+});
+
+test('telefono: se Condividi fallisce, Scarica ricompare e scarica il PDF già preparato', async () => {
+    const {context, tab, errors} = await open({share: true, phone: true, shareFail: true});
+    try {
+        await prepare(tab, 'digital_card_pdf_ready_share_only');
+        assert.equal(await button(tab, 'digital_card_pdf_download').isVisible(), false);
+        await button(tab, 'digital_card_pdf_share').tap();
+        await tab.waitForFunction(() => /^digital_card_pdf_unavailable/.test(document.querySelector('[data-digital-card-pdf] [role=status]')?.textContent || ''));
+        assert.equal(await tab.evaluate(() => window.__card.shares.length), 1, 'canShare accetta il file, share rifiuta');
+        assert.equal(await button(tab, 'digital_card_pdf_download').isVisible(), true);
+        assert.equal(await button(tab, 'digital_card_pdf_download').isDisabled(), false);
+        const {bytes, text} = await downloaded(tab);
+        assert.ok(bytes.length > 1000); assert.match(text, /Mario Rossi/);
+        assert.deepEqual(errors, []);
+    } finally {await context.close();}
+});
+
+test('telefono: se l’utente annulla il menu di condivisione, Scarica resta nascosto e il PDF resta pronto', async () => {
+    const {context, tab} = await open({share: true, phone: true, cancel: true});
+    try {
+        await prepare(tab, 'digital_card_pdf_ready_share_only');
+        await button(tab, 'digital_card_pdf_share').tap();
+        await tab.waitForFunction(() => document.querySelector('[data-digital-card-pdf] [role=status]')?.textContent === 'digital_card_pdf_share_cancelled');
+        assert.equal(await button(tab, 'digital_card_pdf_download').isVisible(), false);
+        assert.equal(await button(tab, 'digital_card_pdf_share').isDisabled(), false, 'si può condividere di nuovo');
+    } finally {await context.close();}
+});
+
 test('a cancelled share is reported without losing the prepared PDF', async () => {
     const {context, tab} = await open({share: true, cancel: true});
     try {
@@ -162,11 +216,68 @@ test('a cancelled share is reported without losing the prepared PDF', async () =
     } finally {await context.close();}
 });
 
-test('locking the vault or changing account removes the panel and the prepared bytes', async () => {
+// Issue #381: nella cornice lo stato di sblocco del documento figlio può non essere valido al tocco
+// anche con la Vault aperta nel contenitore. Prepara passa dallo sblocco normale e non rimuove il riquadro.
+test('#381: child-local unlock state stale at tap, normal unlock renews it and the PDF is prepared', async () => {
+    const {context, tab, errors} = await open();
+    try {
+        await tab.evaluate(() => {window.__card.unlocked = false;});
+        await prepare(tab, 'digital_card_pdf_ready_download');
+        assert.equal(await tab.evaluate(() => window.__card.ensures), 1);
+        assert.equal(await tab.locator('[data-digital-card-pdf]').count(), 1);
+        await downloaded(tab);
+        assert.deepEqual(errors, []);
+    } finally {await context.close();}
+});
+
+test('a really locked vault with unlock cancelled keeps the panel, offers no PDF and explains why', async () => {
+    const {context, tab} = await open();
+    try {
+        await tab.evaluate(() => {window.__card.unlocked = false; window.__card.vaultLocked = true;});
+        // Il codice è quello dello sblocco fallito: qui un annullamento senza codice breve (ERR);
+        // nella cornice comparirebbe per esempio FRAME_TIMEOUT o FRAME_KEY_DENIED.
+        await prepare(tab, 'digital_card_pdf_locked (ERR)');
+        assert.equal(await tab.locator('[data-digital-card-pdf]').count(), 1);
+        assert.equal(await button(tab, 'digital_card_pdf_download').isDisabled(), true);
+        assert.equal(await button(tab, 'digital_card_pdf_share').isDisabled(), true);
+    } finally {await context.close();}
+});
+
+test('a vault lock after preparing zeroes the PDF and disables download and share', async () => {
     for (const revoke of [
         () => {window.__card.unlocked = false; window.dispatchEvent(new Event('vault-state-changed'));},
-        () => window.dispatchEvent(new Event('vault-session-locked')),
-        () => window.__card.authCallback({uid: 'other'})]) {
+        () => window.dispatchEvent(new Event('vault-session-locked'))]) {
+        const {context, tab} = await open({share: true});
+        try {
+            await prepare(tab, 'digital_card_pdf_ready_share');
+            await tab.evaluate(revoke);
+            assert.equal(await status(tab), 'digital_card_pdf_locked');
+            assert.equal(await button(tab, 'digital_card_pdf_download').isDisabled(), true);
+            assert.equal(await button(tab, 'digital_card_pdf_share').isDisabled(), true);
+            assert.equal(await tab.evaluate(() => window.__card.shares.length), 0);
+        } finally {await context.close();}
+    }
+});
+
+test('a lock between prepare and tap blocks download without removing the panel', async () => {
+    const {context, tab} = await open();
+    try {
+        await prepare(tab, 'digital_card_pdf_ready_download');
+        await tab.evaluate(() => {window.__card.unlocked = false;});
+        let downloads = 0; tab.on('download', () => downloads++);
+        await button(tab, 'digital_card_pdf_download').click();
+        await tab.waitForTimeout(300);
+        assert.equal(downloads, 0);
+        assert.equal(await status(tab), 'digital_card_pdf_locked (CARD_PDF_VAULT_LOCKED)');
+        assert.equal(await button(tab, 'digital_card_pdf_download').isDisabled(), true);
+    } finally {await context.close();}
+});
+
+test('logout, account change and leaving the page remove the panel and the prepared bytes', async () => {
+    for (const revoke of [
+        () => window.__card.authCallback({uid: 'other'}),
+        () => window.dispatchEvent(new Event('private-auth-blocked')),
+        () => window.dispatchEvent(new Event('pagehide'))]) {
         const {context, tab} = await open();
         try {
             await prepare(tab, 'digital_card_pdf_ready_download');
@@ -174,15 +285,6 @@ test('locking the vault or changing account removes the panel and the prepared b
             assert.equal(await tab.locator('[data-digital-card-pdf]').count(), 0);
         } finally {await context.close();}
     }
-});
-
-test('a locked vault refuses to prepare the PDF', async () => {
-    const {context, tab} = await open();
-    try {
-        await tab.evaluate(() => {window.__card.unlocked = false;});
-        await button(tab, 'digital_card_pdf_prepare').click();
-        await tab.waitForFunction(() => !document.querySelector('[data-digital-card-pdf]'));
-    } finally {await context.close();}
 });
 
 test('the collaudo made no external requests', () => {assert.deepEqual(externalRequests, []);});
