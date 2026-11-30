@@ -8,6 +8,12 @@
 
 Nel Profilo la Scheda PDF lascia la Tessera digitale e ha una linguetta sua, ordinata come quella di Dati azienda, con scelta dei dati indipendente dalla Tessera ([decisione](DECISIONI.md#profilo-scheda-pdf-2026-11-30)). Collaudo sintetico in Chromium, anche con iPhone emulato e nella cornice della Vault ([esiti](../evidenze/COLLAUDI.md#profilo-scheda-pdf-2026-11-30)). Non distribuita: serve una versione nuova; la prova su Safari iPhone reale resta da fare.
 
+<a id="revoca-funzione-2026-11-30"></a>
+
+## Revoca globale — Rules e Functions pubblicate, revokeAllSessions ancora da pubblicare
+
+Il deploy del 30/11 (run 46453813101) ha pubblicato le 43 Functions del censimento e le Rules Firestore e Storage con il controllo della revoca, ma non `revokeAllSessions`, esclusa da quel censimento. Finché quella callable non viene pubblicata con lo scope dedicato `revoke-all-sessions`, il confine `sessionRevocations/{uid}` non viene scritto e la revoca non scatta; il comportamento resta quello precedente. [Evidenze](../evidenze/COLLAUDI.md#revoca-globale-2026-11-29).
+
 <a id="revoca-globale-2026-11-29"></a>
 
 ## Secret Key, PR-B — revoca globale in PR in bozza
