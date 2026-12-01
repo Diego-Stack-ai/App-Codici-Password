@@ -6,7 +6,7 @@ const crypto = require('crypto');
 const {
     HISTORY_LIMIT, VaultEnvelopeError, validEnvelope, validVerifier, canonicalJson, envelopeDigest, authHashOf, sameHash,
     registerVaultAuth, initializeVaultEnvelope, replaceVaultEnvelope, readVaultEnvelopeHistory, restoreVaultEnvelope,
-    createVaultEnvelopeCallables, resolveVaultAuthContest
+    createVaultEnvelopeCallables, readVaultUnlockState, resolveVaultAuthContest
 } = require('../vault-envelope');
 const {recoveryCodeHash} = require('../recovery-security');
 
@@ -496,4 +496,30 @@ test('registration callable requires the independently provisioned envelope and 
     db.docs.set(legacyPath, {vaultKeyEnvelope: envelope(1), verifier: verifier(1)});
     assert.deepEqual(await callable(request(data)), {generation: 1, alreadyRegistered: false});
     assert.deepEqual(db.docs.get(`${envelopePath}/anchor/owner`).envelope, envelope(1));
+});
+
+test('unlock state only returns a complete envelope for the authenticated account and generation', async () => {
+    const uid = UID;
+    let state;
+    const db = {collection(name) {
+        assert.equal(name, 'vaultEnvelopes');
+        return {doc(id) {
+            assert.equal(id, uid);
+            return {get: async () => ({exists: Boolean(state), data: () => state})};
+        }};
+    }};
+    const read = () => readVaultUnlockState({auth: {uid}, data: {uid: 'other-user'}}, {db});
+    await rejects(readVaultUnlockState({}, {db}), 'unauthenticated', 'AUTH_REQUIRED');
+    await rejects(read(), 'failed-precondition', 'VAULT_UNLOCK_STATE_INVALID');
+    state = {schemaVersion: 1, generation: 1, unlockMode: 'legacy', envelope: envelope(1), verifier: verifier(1)};
+    assert.deepEqual(await read(), {uid, mode: 'legacy'});
+
+    const secretEnvelope = {version: 1, type: 'vault-secret-key-envelope',
+        salt: Buffer.alloc(16, 1).toString('base64'), iv: Buffer.alloc(12, 2).toString('base64'),
+        wrappedKey: Buffer.alloc(48, 3).toString('base64')};
+    state = {schemaVersion: 1, generation: 2, unlockMode: 'secret-key',
+        secretKeyEnvelopeGeneration: 1, secretKeyEnvelope: secretEnvelope, authHash: 'never returned'};
+    await rejects(read(), 'failed-precondition', 'VAULT_UNLOCK_STATE_INVALID');
+    state.secretKeyEnvelopeGeneration = 2;
+    assert.deepEqual(await read(), {uid, mode: 'secret-key', generation: 2, envelopeGeneration: 2, envelope: secretEnvelope});
 });
