@@ -150,6 +150,7 @@ async function registerVaultAuth(request, {db, FieldValue, now = Date.now, requi
             transaction.get(r.recoveryRef)]);
         if (current.exists) {
             const stored = current.data();
+            if (stored.unlockMode === 'secret-key') return {reject: ['failed-precondition', 'VAULT_LEGACY_WRITE_DISABLED']};
             if (sameHash(stored.authHash, authHash)) return {result: {generation: stored.generation, alreadyRegistered: true, contested: stored.contested === true}};
             // Una chiave diversa contesta la registrazione: da qui le modifiche alla busta sono
             // bloccate (mai l'apertura) finché il titolare non la annulla con un codice di recupero.
@@ -245,6 +246,7 @@ async function guardedCurrent(transaction, r, FieldValue, uid, authHash, expecte
     const snapshot = await transaction.get(r.envelopeRef);
     if (!snapshot.exists) return {reject: ['failed-precondition', 'NOT_REGISTERED']};
     const current = snapshot.data();
+    if (current.unlockMode === 'secret-key') return {reject: ['failed-precondition', 'VAULT_LEGACY_WRITE_DISABLED']};
     // Registrazione contestata: nessuna modifica, nemmeno con la prova corrente.
     if (current.contested === true) {
         audit(transaction, r.auditRef, FieldValue, 'vault-auth-rejected', {actorUid: uid, context: 'registration-contested'});
@@ -353,6 +355,7 @@ async function resolveVaultAuthContest(request, {db, FieldValue, now = Date.now}
             transaction.get(r.historyCollection), transaction.get(r.anchorRef)]);
         if (!snapshot.exists) return {reject: ['failed-precondition', 'NOT_REGISTERED']};
         const current = snapshot.data();
+        if (current.unlockMode === 'secret-key') return {reject: ['failed-precondition', 'VAULT_LEGACY_WRITE_DISABLED']};
         if (current.contested !== true) return {reject: ['failed-precondition', 'NOT_CONTESTED']};
         if (current.generation !== expectedGeneration) return {reject: ['aborted', 'GENERATION_CHANGED']};
         const allowed = Array.isArray(current.contestCodeHashes) ? current.contestCodeHashes : [];
