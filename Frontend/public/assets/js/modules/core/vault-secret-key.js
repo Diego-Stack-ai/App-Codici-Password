@@ -142,3 +142,9 @@ export async function resolveVaultUnlockMaterial({uid, state, readSecretKey, unl
     assertCurrent();
     return material;
 }
+
+export async function unlockVaultFromServer({readUnlockState, ...options}) {
+    options.assertCurrent();
+    const state = await readUnlockState();
+    return resolveVaultUnlockMaterial({...options, state});
+}
