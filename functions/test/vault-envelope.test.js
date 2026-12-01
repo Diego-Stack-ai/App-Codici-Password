@@ -206,6 +206,11 @@ test('initializeVaultEnvelope: solo account senza busta, solo chiave casuale, co
     assert.equal(db.docs.get(envelopePath).origin, 'initialized');
     await rejects(initializeVaultEnvelope(request({...data, operationId: opId(7)}), {db, FieldValue, now}), 'failed-precondition', 'ALREADY_INITIALIZED');
     await rejects(initializeVaultEnvelope(request({...data, operationId: opId(8)}), {db: legacyDb(), FieldValue, now}), 'failed-precondition', 'LEGACY_ENVELOPE_EXISTS');
+    const verifierOnly = memoryDb({[legacyPath]: {verifier: verifier(1)}});
+    await rejects(initializeVaultEnvelope(request(data), {db: verifierOnly, FieldValue, now}),
+        'failed-precondition', 'LEGACY_VERIFIER_EXISTS');
+    assert.deepEqual(verifierOnly.docs.get(legacyPath), {verifier: verifier(1)});
+    assert.equal(verifierOnly.docs.has(envelopePath), false);
 });
 
 test('replaceVaultEnvelope: senza la prova giusta la sessione di login non cambia la busta', async () => {
