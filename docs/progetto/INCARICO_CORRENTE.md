@@ -11,6 +11,8 @@ Prima dell'attivazione, la registrazione di un account esistente richiede una pr
 - Collaudare con account sintetici la registrazione valida, la divergenza della copia legacy, l'assenza del riferimento, i tentativi concorrenti e la ripresa dopo interruzione. Verificare che il solo login con TOTP sia insufficiente.
 - Per D3, includere la busta fissata in `anchor/owner` tra le copie protette dalla Master da sostituire o rimuovere dopo la verifica della Secret Key. Applicare la verifica anche al percorso di recupero.
 
+Il controllo server della bozza legge `vaultRegistrationReferences/{uid}`, fuori dai percorsi scrivibili dai client secondo le Rules correnti. Il riferimento lega l'impronta della prova, il digest della busta e quello del verificatore. In collaudo viene predisposto con dati sintetici. Per un account esistente rimane da verificare una fonte di provenienza indipendente. Un backup selezionato dal client o la copia legacy corrente, da soli, non autorizzano la predisposizione.
+
 Perimetro corrente: ramo Codex, PR in bozza e verifiche con soli dati sintetici. Merge, deploy e attività su dati reali seguono autorizzazioni distinte.
 
 <a id="busta-vault-a1-2026-12-01"></a>
