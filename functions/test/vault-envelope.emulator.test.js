@@ -143,6 +143,12 @@ test('registration reference is checked in a real Firestore transaction',
                 secretKeyEnvelopeGeneration: 1, secretKeyEnvelope: nextEnvelope});
             await assert.rejects(callables.readVaultUnlockState(request()), {code: 'failed-precondition', message: 'VAULT_UNLOCK_STATE_INVALID'});
             await current.update({secretKeyEnvelopeGeneration: 2});
+
+            await assert.rejects(callables.replaceVaultEnvelope({
+                ...request(), data: {operationId: opId(), authKey, envelope, verifier, expectedGeneration: 2, reason: 'master-change'}
+            }), {code: 'failed-precondition', message: 'VAULT_LEGACY_WRITE_DISABLED'});
+            assert.equal((await current.get()).data().generation, 2);
+
             const state = await callables.readVaultUnlockState(request());
             assert.equal(await resolveVaultUnlockMaterial({
                 uid, state, assertCurrent() {}, readSecretKey: async () => secretKey,
