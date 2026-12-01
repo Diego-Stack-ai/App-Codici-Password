@@ -138,7 +138,7 @@ const secretKeySource = await readFile(
   new URL('../Frontend/public/assets/js/modules/core/vault-secret-key.js', import.meta.url),
   'utf8',
 );
-const {generateSecretKey, formatSecretKey, normalizeSecretKey, wrapVaultKeyWithSecretKey, unwrapVaultKeyWithSecretKey} = await import(
+const {generateSecretKey, formatSecretKey, normalizeSecretKey, wrapVaultKeyWithSecretKey, unwrapVaultKeyWithSecretKey, prepareSecretKeyEnrollment} = await import(
   `data:text/javascript;base64,${Buffer.from(secretKeySource).toString('base64')}`
 );
 
@@ -186,4 +186,19 @@ test('Secret Key envelope unlocks only for the matching account and key', async 
   const wrappedKey = (envelope.wrappedKey[0] === 'A' ? 'B' : 'A') + envelope.wrappedKey.slice(1);
   await assert.rejects(unwrapVaultKeyWithSecretKey({...envelope, wrappedKey}, secret, uid));
   await assert.rejects(unwrapVaultKeyWithSecretKey({...envelope, version: 2}, secret, uid));
+});
+
+test('Secret Key enrollment returns an envelope only after a correct kit entry', async () => {
+  const uid = 'synthetic-user';
+  const vaultKey = Buffer.alloc(32, 7).toString('base64');
+  let savedKit;
+  const envelope = await prepareSecretKeyEnrollment(vaultKey, uid, async kit => {
+    savedKit = kit;
+    return kit.replaceAll('-', ' ');
+  });
+  assert.equal(await unwrapVaultKeyWithSecretKey(envelope, savedKit, uid), vaultKey);
+  assert.equal(await prepareSecretKeyEnrollment(vaultKey, uid, async () => null), null);
+  await assert.rejects(prepareSecretKeyEnrollment(vaultKey, uid, async kit => {
+    return (kit[0] === 'A' ? 'B' : 'A') + kit.slice(1);
+  }));
 });
