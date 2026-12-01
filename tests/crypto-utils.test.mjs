@@ -7,7 +7,6 @@ const source = await readFile(
   'utf8',
 );
 const {
-  deriveVaultAuthKey,
   createVaultVerifier,
   verifyVaultVerifier,
   VERIFIER_ITERATIONS,
@@ -138,7 +137,7 @@ const secretKeySource = await readFile(
   new URL('../Frontend/public/assets/js/modules/core/vault-secret-key.js', import.meta.url),
   'utf8',
 );
-const {generateSecretKey, formatSecretKey, normalizeSecretKey, wrapVaultKeyWithSecretKey, unwrapVaultKeyWithSecretKey, prepareSecretKeyEnrollment} = await import(
+const {deriveVaultAuthKey, generateSecretKey, formatSecretKey, normalizeSecretKey, wrapVaultKeyWithSecretKey, unwrapVaultKeyWithSecretKey, prepareSecretKeyEnrollment} = await import(
   `data:text/javascript;base64,${Buffer.from(secretKeySource).toString('base64')}`
 );
 
@@ -171,7 +170,7 @@ test('Vault proof uses only the canonical primary key and binds the account', as
   assert.equal(await deriveVaultAuthKey(encoded, uid), expected);
   assert.equal(await deriveVaultAuthKey(createVaultKeyring(encoded, legacy), uid), expected);
   assert.notEqual(await deriveVaultAuthKey(encoded, 'another-user'), expected);
-  await assert.rejects(deriveVaultAuthKey(createVaultKeyring(null, legacy), uid), /BASE64_INVALID/);
+  await assert.rejects(deriveVaultAuthKey(createVaultKeyring(null, legacy), uid), /SECRET_KEY_ENVELOPE_INVALID/);
 });
 
 test('Secret Key envelope unlocks only for the matching account and key', async () => {
