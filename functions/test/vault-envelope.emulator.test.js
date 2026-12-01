@@ -1,72 +1,89 @@
 'use strict';
 // PR-A1 (issue #373), D5 opzione C: registrazione falsa e recupero del titolare su Firestore
-// emulato, con transazioni reali dell'Admin SDK. Solo dati sintetici.
+// emulato, con transazioni reali dell'Admin SDK e buste create e aperte dalle stesse funzioni
+// crittografiche dell'app (crypto-utils.js). Solo dati e password sintetici.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const crypto = require('node:crypto');
+const path = require('node:path');
+const fs = require('node:fs');
 const {initializeApp, deleteApp} = require('firebase-admin/app');
 const {getFirestore, FieldValue} = require('firebase-admin/firestore');
 const {recoveryCodeHash} = require('../recovery-security');
-const {registerVaultAuth, replaceVaultEnvelope, readVaultEnvelopeHistory, resolveVaultAuthContest, envelopeDigest} = require('../vault-envelope');
+const {HISTORY_LIMIT, registerVaultAuth, replaceVaultEnvelope, readVaultEnvelopeHistory, resolveVaultAuthContest, envelopeDigest} = require('../vault-envelope');
 
 const allowed = process.env.FIRESTORE_EMULATOR_HOST === '127.0.0.1:8080' && process.env.GCLOUD_PROJECT === 'demo-vault-envelope';
-const b64 = (size, seed) => Buffer.alloc(size, seed).toString('base64');
-const envelope = seed => ({version: 2, type: 'vault-key-envelope', kdf: 'PBKDF2-SHA256', iterations: 600000, cipher: 'AES-GCM-256',
-    salt: b64(16, seed), iv: b64(12, seed), wrappedKey: b64(48, seed), keyOrigin: 'random', updatedAt: 1000 + seed});
-const verifier = seed => ({version: 2, type: 'vault-verifier', kdf: 'PBKDF2-SHA256', iterations: 600000, cipher: 'AES-GCM-256',
-    salt: b64(16, seed + 50), iv: b64(12, seed + 50), ciphertext: b64(32, seed + 50), createdAt: 900, updatedAt: 1000 + seed});
-const authKey = seed => Buffer.alloc(32, seed).toString('base64url');
+// Il file dell'app è un modulo ES senza import, fuori da un pacchetto "type": "module":
+// lo si carica come modulo dal suo sorgente, invariato.
+const CRYPTO_UTILS = `data:text/javascript,${encodeURIComponent(fs.readFileSync(path.resolve(path.dirname(require.resolve('../vault-envelope')), '../Frontend/public/assets/js/modules/core/crypto-utils.js'), 'utf8'))}`;
+const MARKER = 'APP_CODICI_PASSWORD_VAULT_VERIFIER_V1';
+// Sostituto di prova di `vaultAuthKey` (il client della PR-A1 non esiste ancora): 32 byte
+// derivati dalla chiave della Vault, in base64url.
+const authKeyOf = vaultKey => Buffer.from(crypto.hkdfSync('sha256', Buffer.from(vaultKey, 'utf8'), Buffer.alloc(0),
+    Buffer.from('synthetic-vault-auth', 'utf8'), 32)).toString('base64url');
 const opId = () => crypto.randomUUID();
 
-test('D5-C in emulatore: registrazione falsa, correzione con solo login e TOTP respinta, recupero del titolare',
-    {skip: !allowed, timeout: 60000}, async () => {
+test('D5-C in emulatore: storico oltre il limite, il titolare apre con la Master la busta di recupero e riprende la busta',
+    {skip: !allowed, timeout: 180000}, async () => {
+        const {generateVaultKey, wrapVaultKey, unwrapVaultKey, createVaultVerifier, verifyVaultVerifier} = await import(CRYPTO_UTILS);
         const app = initializeApp({projectId: 'demo-vault-envelope'}, `vault-envelope-${crypto.randomUUID()}`);
         const db = getFirestore(app);
         const uid = `synthetic-${crypto.randomUUID()}`;
-        const now = () => Date.now();
         const request = data => ({auth: {uid, token: {auth_time: Math.floor(Date.now() / 1000) - 5, firebase: {sign_in_second_factor: 'totp'}}}, data});
-        const deps = {db, FieldValue, now};
-        const ownerCodes = ['AAAA-BBBB-CCCC-DDD2', 'EEEE-FFFF-GGGG-HHH3'];
+        const deps = {db, FieldValue, now: () => Date.now()};
         const reason = promise => promise.then(() => 'OK', error => error.reason);
+        const ownerMaster = 'Sintetica-Titolare-2026!', attackerMaster = 'Sintetica-Altro-2026!';
+        const ownerCodes = ['AAAA-BBBB-CCCC-DDD2', 'EEEE-FFFF-GGGG-HHH3'];
         try {
-            await db.doc(`users/${uid}/settings/security`).set({vaultKeyEnvelope: envelope(1), verifier: verifier(1)});
+            // Vault del titolare com'è oggi in settings/security.
+            const ownerKey = generateVaultKey();
+            const ownerEnvelope = await wrapVaultKey(ownerKey, ownerMaster);
+            const ownerVerifier = await createVaultVerifier(MARKER, ownerMaster);
+            await db.doc(`users/${uid}/settings/security`).set({vaultKeyEnvelope: ownerEnvelope, verifier: ownerVerifier});
             await db.doc(`mfaRecovery/${uid}`).set({codeHashes: ownerCodes.map(recoveryCodeHash), remaining: 2, version: 1});
 
-            // Chi ha sessione e TOTP registra la propria chiave e sostituisce la busta.
-            await registerVaultAuth(request({operationId: opId(), authKey: authKey(9), envelopeDigest: envelopeDigest(envelope(1))}), deps);
-            await replaceVaultEnvelope(request({operationId: opId(), authKey: authKey(9), envelope: envelope(9), verifier: verifier(9),
-                expectedGeneration: 1, reason: 'master-change'}), deps);
-            // Poi rigenera i codici di recupero.
+            // Chi ha sessione e TOTP registra la propria chiave sulla busta del titolare
+            // e la sostituisce più volte del limite dello storico, con buste proprie.
+            const attackerKey = generateVaultKey();
+            await registerVaultAuth(request({operationId: opId(), authKey: authKeyOf(attackerKey), envelopeDigest: envelopeDigest(ownerEnvelope)}), deps);
+            const attackerVerifier = await createVaultVerifier(MARKER, attackerMaster);
+            for (let generation = 1; generation <= HISTORY_LIMIT + 1; generation++) {
+                await replaceVaultEnvelope(request({operationId: opId(), authKey: authKeyOf(attackerKey),
+                    envelope: await wrapVaultKey(attackerKey, attackerMaster), verifier: attackerVerifier,
+                    expectedGeneration: generation, reason: 'master-change'}), deps);
+            }
             await db.doc(`mfaRecovery/${uid}`).set({codeHashes: [recoveryCodeHash('QQQQ-RRRR-SSSS-TTT4')], remaining: 1, version: 1});
+            const legacy = (await db.doc(`users/${uid}/settings/security`).get()).data();
+            await assert.rejects(unwrapVaultKey(legacy.vaultKeyEnvelope, ownerMaster), 'la copia corrente non si apre più con la Master del titolare');
 
             // Il titolare contesta al primo sblocco.
-            assert.equal(await reason(registerVaultAuth(request({operationId: opId(), authKey: authKey(1),
-                envelopeDigest: envelopeDigest(envelope(1))}), deps)), 'ALREADY_REGISTERED');
-            assert.equal((await db.doc(`vaultEnvelopes/${uid}`).get()).data().contested, true);
+            assert.equal(await reason(registerVaultAuth(request({operationId: opId(), authKey: authKeyOf(ownerKey),
+                envelopeDigest: envelopeDigest(ownerEnvelope)}), deps)), 'ALREADY_REGISTERED');
 
-            // Il titolare apre ancora la propria busta dallo storico.
+            // Lo storico non contiene più nessuna busta del titolare; la busta di recupero sì,
+            // e si apre davvero con la sua Master.
             const history = await readVaultEnvelopeHistory(request({operationId: opId()}), deps);
-            assert.deepEqual(history.entries.find(entry => entry.generation === 1).envelope, envelope(1));
+            assert.equal(history.entries.length, HISTORY_LIMIT);
+            for (const entry of history.entries) await assert.rejects(unwrapVaultKey(entry.envelope, ownerMaster));
+            assert.equal(await unwrapVaultKey(history.anchor.envelope, ownerMaster), ownerKey);
+            assert.equal(await verifyVaultVerifier(history.anchor.verifier, MARKER, ownerMaster), true);
 
-            // Nessuna modifica e nessuna correzione con solo login e TOTP, neppure con i codici rigenerati.
-            assert.equal(await reason(replaceVaultEnvelope(request({operationId: opId(), authKey: authKey(9), envelope: envelope(10),
-                verifier: verifier(10), expectedGeneration: 2, reason: 'master-change'}), deps)), 'REGISTRATION_CONTESTED');
-            assert.equal(await reason(resolveVaultAuthContest(request({operationId: opId(), authKey: authKey(9), recoveryCode: 'QQQQ-RRRR-SSSS-TTT4',
-                sourceGeneration: 2, expectedGeneration: 2, envelopeDigest: envelopeDigest(envelope(9))}), deps)), 'CONTEST_CODE_INVALID');
+            // Correzione con solo login e TOTP (codici rigenerati) respinta.
+            const current = history.generation;
+            assert.equal(await reason(resolveVaultAuthContest(request({operationId: opId(), authKey: authKeyOf(attackerKey),
+                recoveryCode: 'QQQQ-RRRR-SSSS-TTT4', sourceGeneration: current, expectedGeneration: current,
+                envelopeDigest: envelopeDigest(legacy.vaultKeyEnvelope)}), deps)), 'CONTEST_CODE_INVALID');
 
-            // Recupero del titolare: login, TOTP e codice esistente alla registrazione.
-            const resolved = await resolveVaultAuthContest(request({operationId: opId(), authKey: authKey(1), recoveryCode: ownerCodes[0],
-                sourceGeneration: 1, expectedGeneration: 2, envelopeDigest: envelopeDigest(envelope(1))}), deps);
-            assert.deepEqual(resolved, {generation: 3});
-            const current = (await db.doc(`vaultEnvelopes/${uid}`).get()).data();
-            assert.equal(current.contested, false);
-            assert.deepEqual(current.envelope, envelope(1));
-            assert.deepEqual((await db.doc(`users/${uid}/settings/security`).get()).data().vaultKeyEnvelope, envelope(1));
-            assert.equal(await reason(replaceVaultEnvelope(request({operationId: opId(), authKey: authKey(9), envelope: envelope(10),
-                verifier: verifier(10), expectedGeneration: 3, reason: 'master-change'}), deps)), 'AUTH_MISMATCH');
-            const actions = (await db.collection(`users/${uid}/auditEvents`).get()).docs.map(doc => doc.data().action).sort();
-            assert.deepEqual(actions, ['vault-auth-contest-resolved', 'vault-auth-contested', 'vault-auth-registered', 'vault-auth-rejected',
-                'vault-auth-rejected', 'vault-auth-rejected', 'vault-envelope-history-read', 'vault-envelope-replaced']);
+            // Recupero del titolare dalla busta di recupero.
+            const resolved = await resolveVaultAuthContest(request({operationId: opId(), authKey: authKeyOf(ownerKey), recoveryCode: ownerCodes[0],
+                sourceGeneration: history.anchor.generation, expectedGeneration: current, envelopeDigest: envelopeDigest(history.anchor.envelope)}), deps);
+            assert.deepEqual(resolved, {generation: current + 1});
+            const after = (await db.doc(`users/${uid}/settings/security`).get()).data();
+            assert.equal(await unwrapVaultKey(after.vaultKeyEnvelope, ownerMaster), ownerKey, 'la copia per i client attuali si apre di nuovo');
+            assert.equal((await db.doc(`vaultEnvelopes/${uid}`).get()).data().contested, false);
+            assert.equal(await reason(replaceVaultEnvelope(request({operationId: opId(), authKey: authKeyOf(attackerKey),
+                envelope: await wrapVaultKey(attackerKey, attackerMaster), verifier: attackerVerifier,
+                expectedGeneration: current + 1, reason: 'master-change'}), deps)), 'AUTH_MISMATCH');
         } finally {
             await deleteApp(app);
         }

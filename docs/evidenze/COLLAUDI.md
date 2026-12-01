@@ -6,7 +6,7 @@
 
 Base `5e41bd4d`. Solo dati sintetici, Firestore in memoria che impone le letture prima delle scritture nelle transazioni.
 
-- **`functions/test/vault-envelope.test.js`** (in `test:functions-security`, 23/23):
+- **`functions/test/vault-envelope.test.js`** (in `test:functions-security`, 25/25):
   - forma esatta di busta e verificatore; JSON canonico indipendente dall'ordine delle chiavi; `authHash` solo da 32 byte;
   - registrazione: rifiutata senza login recente o senza secondo fattore; impronta della busta diversa → rifiuto con voce nel registro; seconda chiave diversa → `ALREADY_REGISTERED`; ripetizione con lo stesso `operationId` senza nuove scritture;
   - nessun segreto (chiave, impronta, busta) nel registro attività;
@@ -16,9 +16,10 @@ Base `5e41bd4d`. Solo dati sintetici, Firestore in memoria che impone le letture
   - motivo `secret-key` respinto con `SECRET_KEY_MIGRATION_DISABLED`, senza scritture né buste Master archiviate (D3);
   - callable: App Check e regione, codici stabili, nessun dettaglio interno nei log.
   - D5, opzione C: una seconda chiave contesta la registrazione; con la contestazione sostituzione e ripristino sono respinti anche con la prova corrente, lo storico resta leggibile; correzione respinta senza codice, con codice sbagliato, con codici rigenerati dopo la registrazione e senza secondo fattore; con login, TOTP e codice esistente alla registrazione il titolare riprende la propria busta, il codice è consumato anche fra i codici MFA, la chiave falsa non modifica più e nessuna impronta finisce nel registro.
-- **Emulatore Firestore** (`functions/test/vault-envelope.emulator.test.js`, in `test:vault-envelope-emulators`, 1/1): stesso scenario D5 con transazioni reali dell'Admin SDK — registrazione falsa, sostituzione, codici rigenerati, contestazione del titolare, apertura dallo storico, correzione con solo login e TOTP respinta, recupero con codice, voci del registro attese.
+  - busta di recupero: con lo storico oltre il limite la busta registrata resta disponibile e permette la correzione; una sostituzione ordinaria non la cambia.
+- **Emulatore Firestore** (`functions/test/vault-envelope.emulator.test.js`, in `test:vault-envelope-emulators`, 1/1): transazioni reali dell'Admin SDK e buste create e aperte con `crypto-utils.js` dell'app. Chi ha sessione e TOTP registra la propria chiave e sostituisce la busta oltre il limite dello storico; la copia in `settings/security` non si apre più con la Master del titolare; nessuna voce dello storico si apre, la busta di recupero sì (chiave e verificatore controllati); correzione con codici rigenerati respinta; con il codice esistente alla registrazione il titolare riprende la busta, la copia per i client attuali si riapre con la sua Master e la chiave falsa non modifica più. `vaultAuthKey` è sostituita da un HKDF di prova, perché il client non esiste ancora.
 - **Contratti:** le cinque callable passano dall'`onCall` con controllo della revoca (`functions/test/session-revocation.test.js`) e sono escluse dal censimento pubblicabile (`scripts/plan-recovery-canary.mjs`, `tests/recovery-canary-plan.test.mjs`).
-- **Regressione:** `test:functions-security` 601 superati, 11 saltati (il collaudo in emulatore si salta fuori dall'emulatore); `test:release-hardening` 85/85; `test:security` 65/65; `test:docs` 12/12.
+- **Regressione:** `test:functions-security` 603 superati, 11 saltati (il collaudo in emulatore si salta fuori dall'emulatore); `test:release-hardening` 85/85; `test:security` 65/65; `test:docs` 12/12.
 - **Limiti:** nessun collaudo del client né dell'emulatore delle Functions via HTTP. L'opzione C non distingue il titolare se chi ha la sessione ha rigenerato i codici di recupero *prima* della registrazione, e chi ha la sessione può contestare di nuovo dopo ogni annullamento (blocca le modifiche, mai l'apertura; ogni annullamento consuma un codice). Prima del client vanno documentate e collaudate busta autorevole, divergenze e scritture dei client precedenti (riesame Codex 7302801987, punto 2).
 
 <a id="revoca-globale-2026-11-29"></a>

@@ -433,3 +433,35 @@ test('D5-C: senza contestazione la correzione non serve', async () => {
     const db = await registered();
     await rejects(resolveVaultAuthContest(resolve(97, {expectedGeneration: 1}), {db, FieldValue, now}), 'failed-precondition', 'NOT_CONTESTED');
 });
+
+test('D5-C: con lo storico pieno la busta di recupero del titolare resta disponibile e permette la correzione', async () => {
+    const db = legacyDb();
+    await registerVaultAuth(request({operationId: opId(200), authKey: authKey(9), envelopeDigest: envelopeDigest(envelope(1))}), {db, FieldValue, now});
+    assert.deepEqual(db.docs.get(`${envelopePath}/anchor/owner`).envelope, envelope(1), 'fissata alla registrazione');
+    // Chi ha sessione e TOTP sostituisce la busta più volte del limite dello storico.
+    for (let generation = 1; generation <= HISTORY_LIMIT + 2; generation++) {
+        await replaceVaultEnvelope(request({operationId: opId(200 + generation), authKey: authKey(9), envelope: envelope(20 + generation),
+            verifier: verifier(20 + generation), expectedGeneration: generation, reason: 'master-change'}), {db, FieldValue, now});
+    }
+    assert.equal(db.docs.has(`${envelopePath}/history/1`), false, 'la generazione 1 è uscita dallo storico');
+    assert.deepEqual(db.docs.get(`${envelopePath}/anchor/owner`).envelope, envelope(1), 'la rotazione non tocca la busta di recupero');
+    await rejects(registerVaultAuth(request({operationId: opId(220), authKey: authKey(1), envelopeDigest: envelopeDigest(envelope(1))}), {db, FieldValue, now}),
+        'failed-precondition', 'ALREADY_REGISTERED');
+    const history = await readVaultEnvelopeHistory(request({operationId: opId(221)}), {db, FieldValue, now});
+    assert.deepEqual(history.anchor, {generation: 1, envelope: envelope(1), verifier: verifier(1)});
+    const expected = HISTORY_LIMIT + 3;
+    const result = await resolveVaultAuthContest(request({operationId: opId(222), authKey: authKey(1), recoveryCode: OWNER_CODES[0],
+        sourceGeneration: 1, expectedGeneration: expected, envelopeDigest: envelopeDigest(envelope(1))}), {db, FieldValue, now});
+    assert.deepEqual(result, {generation: expected + 1});
+    assert.deepEqual(db.docs.get(envelopePath).envelope, envelope(1));
+    assert.deepEqual(db.docs.get(`${envelopePath}/anchor/owner`), {...db.docs.get(`${envelopePath}/anchor/owner`), generation: expected + 1, envelope: envelope(1)},
+        'la busta di recupero passa alla generazione ripresa dal titolare');
+});
+
+test('busta di recupero: una sostituzione ordinaria non la cambia', async () => {
+    const db = await registered();
+    await replaceVaultEnvelope(request({operationId: opId(230), authKey: authKey(1), envelope: envelope(2), verifier: verifier(2),
+        expectedGeneration: 1, reason: 'master-change'}), {db, FieldValue, now});
+    assert.deepEqual(db.docs.get(`${envelopePath}/anchor/owner`).envelope, envelope(1));
+    assert.equal(db.docs.get(`${envelopePath}/anchor/owner`).generation, 1);
+});
