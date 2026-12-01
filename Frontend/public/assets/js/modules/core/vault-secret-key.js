@@ -121,3 +121,24 @@ export async function deriveVaultAuthKey(keyMaterial, uid) {
         primary.fill(0);
     }
 }
+
+/** Select from an authoritative account state read by the caller. */
+export async function resolveVaultUnlockMaterial({uid, state, readSecretKey, unlockLegacy, assertCurrent}) {
+    assertCurrent();
+    if (state?.uid !== uid || !uid) throw new Error('VAULT_UNLOCK_STATE_INVALID');
+    if (state.mode === 'legacy') {
+        const material = await unlockLegacy();
+        assertCurrent();
+        return material;
+    }
+    if (state.mode !== 'secret-key' || !Number.isSafeInteger(state.generation) ||
+        state.generation < 1 || state.envelopeGeneration !== state.generation || !state.envelope) {
+        throw new Error('VAULT_UNLOCK_STATE_INVALID');
+    }
+    const secretKey = await readSecretKey();
+    assertCurrent();
+    if (secretKey === null) return null;
+    const material = await unwrapVaultKeyWithSecretKey(state.envelope, secretKey, uid);
+    assertCurrent();
+    return material;
+}
