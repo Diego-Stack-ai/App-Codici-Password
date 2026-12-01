@@ -118,10 +118,11 @@ test("buildAuditEvent rifiuta tipi e valori incoerenti", () => {
 test("AUDIT_PAYLOAD_KEYS è esattamente l'unione dei campi ammessi", () => {
   // M7-AUDIT-5A correzione: i campi Account contano **voci** di condivisione
   // portate in stato sospeso, non documenti invito: i nomi lo dichiarano.
-  assert.deepEqual([...AUDIT_PAYLOAD_KEYS], ["accountId", "action", "actorUid", "context", "cycle", "guestKnown",
-    "guestUid", "inviteCreatedAt", "neutralized", "neutralizedSharingEntries", "revision", "schemaVersion",
-    "sharingCycle", "suspendedSharingEntries"]);
-  assert.equal(AUDIT_EVENT_ACTIONS.length, 6);
+  // PR-A1 (#373): gli eventi della busta della Vault aggiungono solo contatori di generazione.
+  assert.deepEqual([...AUDIT_PAYLOAD_KEYS], ["accountId", "action", "actorUid", "context", "cycle", "generation", "guestKnown",
+    "guestUid", "inviteCreatedAt", "neutralized", "neutralizedSharingEntries", "removedGenerations", "revision", "schemaVersion",
+    "sharingCycle", "sourceGeneration", "suspendedSharingEntries"]);
+  assert.equal(AUDIT_EVENT_ACTIONS.length, 12);
 });
 
 test("le basi opache dell'invito si leggono solo da auditRef e responseAuditRef", () => {

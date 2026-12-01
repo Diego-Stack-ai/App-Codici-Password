@@ -66,6 +66,7 @@ const {createVaultAccountCallables} = require('./vault-account-runtime');
 const {createSharedAttachmentService} = require('./shared-attachment-service');
 const {createProfileDocumentAttachmentService} = require('./profile-document-attachment-service');
 const {createProductionRecoveryCallables} = require('./full-recovery-production');
+const {createVaultEnvelopeCallables} = require('./vault-envelope');
 const {
     accountEventId, accountTransition, auditWriteDecision, buildAuditEvent, inviteRefOf, inviteTransition,
     invitedEventId, removedEventId, responseEventId
@@ -97,6 +98,15 @@ exports.readRecoveryBackupAsset = fullRecovery.readRecoveryBackupAsset;
 // Exported for local end-to-end verification only. The handler itself contains
 // a code-level hard-off interlock and cannot reach Firestore until activation.
 exports.manageBackupRestoreV2 = createBackupRestoreV2Callable({onCall, getFirestore});
+
+// PR-A1 (issue #373): busta della Vault con prova di possesso. Escluse da ogni pubblicazione
+// finché non esiste uno scope dedicato: il client attuale non le chiama.
+const vaultEnvelope = createVaultEnvelopeCallables({onCall, HttpsError, getFirestore, FieldValue});
+exports.registerVaultAuth = vaultEnvelope.registerVaultAuth;
+exports.initializeVaultEnvelope = vaultEnvelope.initializeVaultEnvelope;
+exports.replaceVaultEnvelope = vaultEnvelope.replaceVaultEnvelope;
+exports.readVaultEnvelopeHistory = vaultEnvelope.readVaultEnvelopeHistory;
+exports.restoreVaultEnvelope = vaultEnvelope.restoreVaultEnvelope;
 
 const vaultAccounts = createVaultAccountCallables({db: getFirestore(),
     hash: value => crypto.createHash('sha256').update(value).digest('hex'),

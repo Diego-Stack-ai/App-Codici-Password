@@ -53,7 +53,8 @@ test('reviewed canary prerequisites cover every prior writer, exclude unrelated 
     assert.equal(plan.functions.length, 43);
     assert.equal(new Set(plan.functions).size, 43);
     assert.equal(plan.selectors.length, 45);
-    assert.deepEqual(plan.excludedFunctions, ['createMfaRecoveryCodes', 'manageBackupRestoreV2', 'recoverMfaWithCode', 'revokeAllSessions']);
+    assert.deepEqual(plan.excludedFunctions, ['createMfaRecoveryCodes', 'initializeVaultEnvelope', 'manageBackupRestoreV2', 'readVaultEnvelopeHistory', 'recoverMfaWithCode',
+        'registerVaultAuth', 'replaceVaultEnvelope', 'restoreVaultEnvelope', 'revokeAllSessions']);
     for (const forbidden of ['functions', 'hosting', 'firestore', 'firestore:indexes', ...plan.excludedFunctions.map(name => `functions:${name}`)]) assert.equal(plan.selectors.includes(forbidden), false);
     assert.equal(plan.executable, false); assert.equal(plan.cloudCalls, false);
     assert.equal(plan.releasePath.backendJobPrepared, true); assert.equal(plan.releasePath.executed, false);

@@ -1,5 +1,17 @@
 # Decisioni
 
+<a id="busta-vault-a1-2026-12-01"></a>
+
+## 01/12/2026 — Secret Key, PR-A1: forma della busta lato server
+
+Fonte: decisioni di Diego D1–D5 nella issue #373 (commenti 7273390268 e 7277454416); scelte tecniche di Claude Code da sottoporre al riesame Codex.
+
+1. **Registrazione (D1):** `registerVaultAuth` richiede login recente (5 minuti) e secondo fattore TOTP nel token; registra solo l'impronta della busta che il client ha appena aperto e rifiuta una seconda chiave diversa (`ALREADY_REGISTERED`).
+2. **Storico (D2):** leggibile solo con `readVaultEnvelopeHistory`, con login recente, secondo fattore e voce nel registro; l'impronta `authHash` non viene mai restituita.
+3. **Modifiche:** sostituzione e ripristino richiedono `vaultAuthKey` (di cui il server conserva solo lo SHA-256) e la generazione attesa; il ripristino richiede la prova anche per la versione scelta.
+4. **Transizione:** la busta corrente resta copiata in `users/{uid}/settings/security`, così le versioni attuali dell'app continuano ad aprire la Vault fino alle Rules della PR-A2.
+5. **Pubblicazione:** le cinque callable sono escluse dal censimento delle Functions pubblicabili; serviranno uno scope dedicato e un ordine separato.
+
 <a id="secret-key-revoca-busta-2026-11-29"></a>
 
 ## 29/11/2026 — Secret Key: revoca e busta, decisioni di progetto
