@@ -10,7 +10,7 @@ const fs = require('node:fs');
 const {initializeApp, deleteApp} = require('firebase-admin/app');
 const {getFirestore, FieldValue} = require('firebase-admin/firestore');
 const {recoveryCodeHash} = require('../recovery-security');
-const {HISTORY_LIMIT, registerVaultAuth, replaceVaultEnvelope, readVaultEnvelopeHistory, resolveVaultAuthContest, envelopeDigest} = require('../vault-envelope');
+const {HISTORY_LIMIT, registerVaultAuth, replaceVaultEnvelope, readVaultEnvelopeHistory, resolveVaultAuthContest, envelopeDigest, authHashOf, createVaultEnvelopeCallables} = require('../vault-envelope');
 
 const allowed = process.env.FIRESTORE_EMULATOR_HOST === '127.0.0.1:8080' && process.env.GCLOUD_PROJECT === 'demo-vault-envelope';
 // Il file dell'app è un modulo ES senza import, fuori da un pacchetto "type": "module":
@@ -85,6 +85,53 @@ test('D5-C in emulatore: storico oltre il limite, il titolare apre con la Master
                 envelope: await wrapVaultKey(attackerKey, attackerMaster), verifier: attackerVerifier,
                 expectedGeneration: current + 1, reason: 'master-change'}), deps)), 'AUTH_MISMATCH');
         } finally {
+            await deleteApp(app);
+        }
+    });
+
+test('registration reference is checked in a real Firestore transaction',
+    {skip: !allowed, timeout: 60000}, async () => {
+        const {generateVaultKey, wrapVaultKey, createVaultVerifier, deriveVaultAuthKey} = await import(CRYPTO_UTILS);
+        const app = initializeApp({projectId: 'demo-vault-envelope'}, `vault-reference-${crypto.randomUUID()}`);
+        const db = getFirestore(app);
+        const uid = `synthetic-${crypto.randomUUID()}`;
+        const legacyRef = db.doc(`users/${uid}/settings/security`);
+        const reference = db.doc(`vaultRegistrationReferences/${uid}`);
+        const current = db.doc(`vaultEnvelopes/${uid}`);
+        class HttpsError extends Error {
+            constructor(code, message, details) {super(message); this.code = code; this.details = details;}
+        }
+        try {
+            const master = 'Synthetic test Master only';
+            const key = generateVaultKey();
+            const envelope = await wrapVaultKey(key, master);
+            const verifier = await createVaultVerifier(MARKER, master);
+            const authKey = await deriveVaultAuthKey(key, uid);
+            const digest = envelopeDigest(envelope);
+            await legacyRef.set({vaultKeyEnvelope: envelope, verifier});
+            const callable = createVaultEnvelopeCallables({
+                onCall: (_options, handler) => handler, HttpsError, getFirestore: () => db, FieldValue
+            }).registerVaultAuth;
+            const request = () => ({
+                auth: {uid, token: {auth_time: Math.floor(Date.now() / 1000), firebase: {sign_in_second_factor: 'totp'}}},
+                data: {operationId: opId(), authKey, envelopeDigest: digest}
+            });
+
+            await assert.rejects(callable(request()), {code: 'failed-precondition', message: 'VAULT_REGISTRATION_REFERENCE_REQUIRED'});
+            assert.equal((await current.get()).exists, false);
+            await reference.set({schemaVersion: 1, authHash: authHashOf(authKey), envelopeDigest: digest, verifierDigest: envelopeDigest(verifier)});
+            await legacyRef.update({verifier: await createVaultVerifier(MARKER, 'Another synthetic Master')});
+            await assert.rejects(callable(request()), {code: 'permission-denied', message: 'VAULT_REGISTRATION_REFERENCE_MISMATCH'});
+            assert.equal((await current.get()).exists, false);
+
+            await legacyRef.update({verifier});
+            const outcomes = await Promise.all([callable(request()), callable(request())]);
+            assert.deepEqual(outcomes.map(result => result.alreadyRegistered).sort(), [false, true]);
+            assert.equal((await current.get()).data().generation, 1);
+            assert.deepEqual((await current.collection('anchor').doc('owner').get()).data().envelope, envelope);
+        } finally {
+            await Promise.all([db.recursiveDelete(current), legacyRef.delete(), reference.delete(),
+                db.recursiveDelete(db.doc(`users/${uid}`))]);
             await deleteApp(app);
         }
     });
