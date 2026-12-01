@@ -98,3 +98,26 @@ export async function prepareSecretKeyEnrollment(vaultKey, uid, confirmFromKit) 
     await unwrapVaultKeyWithSecretKey(envelope, enteredKey, uid);
     return envelope;
 }
+
+export async function deriveVaultAuthKey(keyMaterial, uid) {
+    if (typeof uid !== 'string' || !uid || uid.length > 128) throw new TypeError('VAULT_UID_INVALID');
+    if (typeof keyMaterial !== 'string') throw new TypeError('VAULT_PRIMARY_KEY_INVALID');
+    const encoded = keyMaterial.startsWith('CPVK2:')
+        ? JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(keyMaterial.slice(6)), character => character.charCodeAt(0))))?.primaryKey
+        : keyMaterial;
+    const primary = readBase64(encoded, 32);
+    try {
+        const input = await crypto.subtle.importKey('raw', primary, 'HKDF', false, ['deriveBits']);
+        const bits = new Uint8Array(await crypto.subtle.deriveBits({
+            name: 'HKDF', hash: 'SHA-256', salt: encoder.encode(uid),
+            info: encoder.encode('CodiciPassword:vault-auth:v1')
+        }, input, 256));
+        try {
+            return base64(bits).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '');
+        } finally {
+            bits.fill(0);
+        }
+    } finally {
+        primary.fill(0);
+    }
+}
