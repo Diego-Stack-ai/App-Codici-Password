@@ -1,5 +1,7 @@
 import {prepareSecretKeyEnrollment} from './vault-secret-key.js';
 
+import {createSecretKeyKitPdfActions} from './vault-secret-key-kit-pdf.js';
+
 export async function enrollWithSecretKeyKit({vaultKey, uid, dialog, signal}) {
     if (signal?.aborted) return null;
     const envelope = await prepareSecretKeyEnrollment(vaultKey, uid, kit => {
@@ -13,6 +15,8 @@ function confirmKit(dialog, kit, signal) {
     if (dialog.open) throw new Error('SECRET_KEY_DIALOG_BUSY');
     const output = dialog.querySelector('[data-secret-key-kit]');
     const continueButton = dialog.querySelector('[data-secret-key-continue]');
+    const download = dialog.querySelector('[data-secret-key-download]');
+    const pdfStatus = dialog.querySelector('[data-secret-key-pdf-status]');
     const form = dialog.querySelector('form');
     const input = form.querySelector('input');
     const cancel = dialog.querySelector('[data-secret-key-cancel]');
@@ -20,6 +24,21 @@ function confirmKit(dialog, kit, signal) {
 
     return new Promise((resolve, reject) => {
         const events = new AbortController();
+        let pdfBytes = null;
+        let kitVisible = true;
+        const pdf = createSecretKeyKitPdfActions({assertActive() {
+            if (!kitVisible || signal?.aborted || !dialog.open) throw new Error('SECRET_KEY_KIT_CLOSED');
+        }});
+        const clearKit = () => {
+            kitVisible = false;
+            pdfBytes?.fill(0);
+            pdfBytes = null;
+            pdf.dispose();
+            output.textContent = '';
+            download.disabled = true;
+            download.hidden = true;
+            pdfStatus.textContent = '';
+        };
         const restoreFocus = dialog.ownerDocument.activeElement;
         const cleanup = () => {
             events.abort();
@@ -27,7 +46,7 @@ function confirmKit(dialog, kit, signal) {
             input.value = '';
             input.type = 'password';
             toggle.setAttribute('aria-pressed', 'false');
-            output.textContent = '';
+            clearKit();
             if (dialog.open) dialog.close();
             restoreFocus?.focus();
         };
@@ -39,10 +58,18 @@ function confirmKit(dialog, kit, signal) {
         const options = {signal: events.signal};
 
         continueButton.addEventListener('click', () => {
-            output.textContent = '';
+            clearKit();
             continueButton.hidden = true;
             form.hidden = false;
             input.focus();
+        }, options);
+        download.addEventListener('click', () => {
+            if (!pdfBytes || !kitVisible) return;
+            try {
+                pdf.download(pdfBytes);
+            } catch {
+                pdfStatus.textContent = download.dataset.errorMessage;
+            }
         }, options);
         dialog.addEventListener('close', dismiss, options);
         form.addEventListener('submit', event => {
@@ -64,9 +91,18 @@ function confirmKit(dialog, kit, signal) {
         output.textContent = kit;
         continueButton.hidden = false;
         form.hidden = true;
+        download.hidden = false;
+        download.disabled = true;
         try {
             dialog.showModal();
             continueButton.focus();
+            void pdf.generate(kit).then(bytes => {
+                if (!kitVisible) {bytes.fill(0); return;}
+                pdfBytes = bytes;
+                download.disabled = false;
+            }).catch(() => {
+                if (kitVisible) pdfStatus.textContent = download.dataset.errorMessage;
+            });
         } catch (error) {
             cleanup();
             reject(error);
