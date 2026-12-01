@@ -106,6 +106,7 @@ exports.registerVaultAuth = vaultEnvelope.registerVaultAuth;
 exports.initializeVaultEnvelope = vaultEnvelope.initializeVaultEnvelope;
 exports.replaceVaultEnvelope = vaultEnvelope.replaceVaultEnvelope;
 exports.readVaultEnvelopeHistory = vaultEnvelope.readVaultEnvelopeHistory;
+exports.readVaultUnlockState = vaultEnvelope.readVaultUnlockState;
 exports.restoreVaultEnvelope = vaultEnvelope.restoreVaultEnvelope;
 exports.resolveVaultAuthContest = vaultEnvelope.resolveVaultAuthContest;
 
