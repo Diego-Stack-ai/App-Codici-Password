@@ -388,6 +388,30 @@ async function resolveVaultAuthContest(request, {db, FieldValue, now = Date.now}
     return outcome.result;
 }
 
+
+async function readVaultUnlockState(request, {db}) {
+    const uid = request?.auth?.uid;
+    if (typeof uid !== 'string' || !uid) fail('unauthenticated', 'AUTH_REQUIRED');
+    const snapshot = await db.collection('vaultEnvelopes').doc(uid).get();
+    const state = snapshot.exists ? snapshot.data() : null;
+    if (state?.schemaVersion !== SCHEMA_VERSION || !positiveInteger(state.generation)) {
+        fail('failed-precondition', 'VAULT_UNLOCK_STATE_INVALID');
+    }
+    if (state.unlockMode === 'legacy' && validEnvelope(state.envelope) && validVerifier(state.verifier)) {
+        return {uid, mode: 'legacy'};
+    }
+    const envelope = state.secretKeyEnvelope;
+    if (state.unlockMode !== 'secret-key' || state.secretKeyEnvelopeGeneration !== state.generation ||
+        !exactKeys(envelope, ['version', 'type', 'salt', 'iv', 'wrappedKey']) ||
+        envelope.version !== 1 || envelope.type !== 'vault-secret-key-envelope' ||
+        !base64Field(envelope.salt, 24, 24) || !base64Field(envelope.iv, 16, 16) ||
+        !base64Field(envelope.wrappedKey, 64, 64)) {
+        fail('failed-precondition', 'VAULT_UNLOCK_STATE_INVALID');
+    }
+    return {uid, mode: 'secret-key', generation: state.generation,
+        envelopeGeneration: state.secretKeyEnvelopeGeneration, envelope};
+}
+
 // Adatta le funzioni pure alle callable: codici stabili in details.reason, mai il contenuto.
 function createVaultEnvelopeCallables({onCall, HttpsError, getFirestore, FieldValue, now = Date.now}) {
     const wrap = handler => async request => {
