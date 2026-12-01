@@ -166,6 +166,7 @@ test('static audit: every exported callable goes through the revocation-aware on
     assert.equal((index.match(/revocationExempt/g) || []).length, 2);
     assert.match(index, /createProductionRecoveryCallables\(\{onCall, /);
     assert.match(index, /createBackupRestoreV2Callable\(\{onCall, /);
+    assert.match(index, /createVaultEnvelopeCallables\(\{onCall, /);
     // Nessun altro modulo importa onCall direttamente da firebase-functions.
     for (const file of fs.readdirSync(functionsDir).filter(name => name.endsWith('.js') && name !== 'index.js')) {
         const source = fs.readFileSync(path.join(functionsDir, file), 'utf8');

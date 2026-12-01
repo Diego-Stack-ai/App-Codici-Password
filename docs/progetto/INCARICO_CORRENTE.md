@@ -1,5 +1,13 @@
 # Incarico corrente
 
+<a id="busta-vault-a1-2026-12-01"></a>
+
+## Secret Key, PR-A1 — busta della Vault lato server, solo preparazione
+
+Progetto nella issue #373, decisioni di Diego D1–D5 (commenti 7273390268 e 7277454416), conferma in chat del 01/12/2026 a procedere. Claude Code è l'unico scrittore; Codex rivede. Base `master` `5e41bd4d`. Il perimetro è la sola parte server: sei callable della busta con prova di possesso (`registerVaultAuth`, `initializeVaultEnvelope`, `replaceVaultEnvelope`, `readVaultEnvelopeHistory`, `restoreVaultEnvelope`, `resolveVaultAuthContest` per D5), nuove voci del registro attività e test sintetici. Le callable restano escluse da ogni scope di pubblicazione; l'app non le chiama. Restano fuori, per PR successive: client, transizione con i client precedenti, Rules della nuova busta (PR-A2). [Esiti e limiti](../evidenze/COLLAUDI.md#busta-vault-a1-2026-12-01).
+
+Autorizzati: ramo `claude/`, commit, push e PR in bozza. Esclusi: merge, deploy, nuovi scope di pubblicazione, dati reali.
+
 <a id="revoca-globale-2026-11-29"></a>
 
 ## Secret Key, PR-B — revoca globale applicata, solo preparazione

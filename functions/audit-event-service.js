@@ -51,7 +51,17 @@ const AUDIT_EVENT_ACTIONS = Object.freeze([
     'invite-rejected',
     'invite-removed',
     'account-archived',
-    'account-restored'
+    'account-restored',
+    // PR-A1 (issue #373): busta della Vault. Solo uid, generazioni e codici fissi:
+    // mai chiavi, impronte, buste o verificatori.
+    'vault-auth-registered',
+    'vault-envelope-initialized',
+    'vault-envelope-replaced',
+    'vault-envelope-restored',
+    'vault-envelope-history-read',
+    'vault-auth-rejected',
+    'vault-auth-contested',
+    'vault-auth-contest-resolved'
 ]);
 const ACTION_SET = new Set(AUDIT_EVENT_ACTIONS);
 
@@ -74,7 +84,18 @@ const ACTION_FIELDS = Object.freeze({
     'account-restored': Object.freeze({
         required: [...INVITE_REQUIRED, 'revision', 'sharingCycle', 'neutralizedSharingEntries', 'neutralized'],
         optional: []
-    })
+    }),
+    'vault-auth-registered': Object.freeze({required: ['actorUid', 'generation'], optional: []}),
+    'vault-envelope-initialized': Object.freeze({required: ['actorUid', 'generation'], optional: []}),
+    // `context` è il motivo in forma fissa (master-change, secret-key, kdf-upgrade, legacy-reconcile).
+    'vault-envelope-replaced': Object.freeze({required: ['actorUid', 'generation', 'context'], optional: ['removedGenerations']}),
+    'vault-envelope-restored': Object.freeze({required: ['actorUid', 'generation', 'sourceGeneration'], optional: []}),
+    'vault-envelope-history-read': Object.freeze({required: ['actorUid', 'generation'], optional: []}),
+    // `context` è il codice del rifiuto in minuscolo (auth-mismatch, already-registered, digest-mismatch, registration-contested, contest-code).
+    'vault-auth-rejected': Object.freeze({required: ['actorUid', 'context'], optional: []}),
+    // D5, opzione C: registrazione contestata e annullamento con codice di recupero MFA.
+    'vault-auth-contested': Object.freeze({required: ['actorUid', 'generation'], optional: []}),
+    'vault-auth-contest-resolved': Object.freeze({required: ['actorUid', 'generation', 'sourceGeneration'], optional: []})
 });
 const AUDIT_PAYLOAD_KEYS = Object.freeze(['schemaVersion', 'action',
     ...[...new Set(Object.values(ACTION_FIELDS)
@@ -138,7 +159,10 @@ const FIELD_VALIDATORS = Object.freeze({
     neutralized: boolean,
     guestKnown: boolean,
     guestUid: identifier,
-    inviteCreatedAt: createdAt
+    inviteCreatedAt: createdAt,
+    generation: count,
+    sourceGeneration: count,
+    removedGenerations: count
 });
 
 // Payload in allowlist: campi previsti e validati per tipo, nessun campo extra,
