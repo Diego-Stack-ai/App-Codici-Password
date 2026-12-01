@@ -355,20 +355,12 @@ async function ensureVaultKeyMaterialInternal(options = {}) {
         const uid = auth.currentUser?.uid;
         const generation = _sessionGeneration;
         const assertCurrent = () => assertCurrentSession(uid, generation, options.signal);
-        const {unlockVaultFromServer} = await import('./vault-secret-key.js');
-        let usedLegacy = false;
-        const material = await unlockVaultFromServer({
-            uid,
-            assertCurrent,
-            readUnlockState: options.readUnlockState,
-            readSecretKey: async () => (await showInputModal(
-                "SBLOCCO VAULT", '', "Secret Key", "Inserisci o incolla la Secret Key dal kit.",
-                {vaultSecret: true, signal: options.signal}
-            )) || null,
-            unlockLegacy: () => {
-                usedLegacy = true;
-                return ensureLegacyVaultKeyMaterial(options);
-            }
+        const {unlockVaultForManager} = await import('./vault-secret-key.js');
+        const {material, usedLegacy} = await unlockVaultForManager({
+            uid, assertCurrent, readUnlockState: options.readUnlockState,
+            readSecretKey: async () => (await showInputModal("SBLOCCO VAULT", '', "Secret Key",
+                "Inserisci o incolla la Secret Key dal kit.", {vaultSecret: true, signal: options.signal})) || null,
+            unlockLegacy: () => ensureLegacyVaultKeyMaterial(options)
         });
         assertCurrent();
         if (!material) throw new Error("Chiave di crittografia non fornita.");
