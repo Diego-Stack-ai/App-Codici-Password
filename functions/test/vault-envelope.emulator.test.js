@@ -91,7 +91,9 @@ test('D5-C in emulatore: storico oltre il limite, il titolare apre con la Master
 
 test('registration reference is checked in a real Firestore transaction',
     {skip: !allowed, timeout: 60000}, async () => {
-        const {generateVaultKey, wrapVaultKey, createVaultVerifier, deriveVaultAuthKey} = await import(CRYPTO_UTILS);
+        const {generateVaultKey, wrapVaultKey, createVaultVerifier} = await import(CRYPTO_UTILS);
+        const source = fs.readFileSync(path.resolve(path.dirname(require.resolve('../vault-envelope')), '../Frontend/public/assets/js/modules/core/vault-secret-key.js'), 'utf8');
+        const {deriveVaultAuthKey} = await import(`data:text/javascript,${encodeURIComponent(source)}`);
         const app = initializeApp({projectId: 'demo-vault-envelope'}, `vault-reference-${crypto.randomUUID()}`);
         const db = getFirestore(app);
         const uid = `synthetic-${crypto.randomUUID()}`;
