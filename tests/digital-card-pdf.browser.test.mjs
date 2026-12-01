@@ -340,19 +340,33 @@ test('Vault recovery kit confirms and unlocks a record in a fresh browser contex
         const fresh = await open({phone: true});
         try {
             const recovered = await fresh.tab.evaluate(async ({savedVault, groupedKey}) => {
-                const {resolveVaultUnlockMaterial} = await import('/assets/js/modules/core/vault-secret-key.js');
+                const {unlockVaultFromServer} = await import('/assets/js/modules/core/vault-secret-key.js');
                 const {decryptRequiredValue} = await import('/assets/js/modules/core/crypto-utils.js');
                 const uid = 'synthetic-user';
                 const state = {uid, mode: 'secret-key', generation: 1, envelopeGeneration: 1, envelope: savedVault.envelope};
                 let legacyCalls = 0;
-                const options = {uid, state, assertCurrent() {}, unlockLegacy: async () => {legacyCalls++;}};
+                let revoked = false;
+                let secretPrompts = 0;
+                const options = {
+                    uid,
+                    assertCurrent() {if (revoked) throw new Error('SESSION_REVOKED');},
+                    readUnlockState: async () => state,
+                    unlockLegacy: async () => {legacyCalls++;}
+                };
                 const wrongKey = (groupedKey[0] === 'A' ? 'B' : 'A') + groupedKey.slice(1);
-                const wrongRejected = await resolveVaultUnlockMaterial({...options, readSecretKey: async () => wrongKey})
+                const wrongRejected = await unlockVaultFromServer({...options, readSecretKey: async () => wrongKey})
                     .then(() => false, () => true);
-                const key = await resolveVaultUnlockMaterial({...options, readSecretKey: async () => groupedKey});
-                return {wrongRejected, legacyCalls, value: await decryptRequiredValue(savedVault.record, key)};
+                const key = await unlockVaultFromServer({...options, readSecretKey: async () => groupedKey});
+                const revokedDuringRead = await unlockVaultFromServer({
+                    ...options,
+                    readUnlockState: async () => {revoked = true; return state;},
+                    readSecretKey: async () => {secretPrompts++; return groupedKey;}
+                }).then(() => false, error => error.message === 'SESSION_REVOKED');
+                return {wrongRejected, revokedDuringRead, secretPrompts, legacyCalls,
+                    value: await decryptRequiredValue(savedVault.record, key)};
             }, {savedVault, groupedKey});
-            assert.deepEqual(recovered, {wrongRejected: true, legacyCalls: 0, value: 'Synthetic vault record'});
+            assert.deepEqual(recovered, {wrongRejected: true, revokedDuringRead: true, secretPrompts: 0, legacyCalls: 0,
+                value: 'Synthetic vault record'});
             assert.deepEqual(fresh.errors, []);
         } finally {
             await fresh.context.close();
