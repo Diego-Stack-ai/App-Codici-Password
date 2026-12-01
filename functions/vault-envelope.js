@@ -136,7 +136,7 @@ function pinAnchor(transaction, r, FieldValue, generation, envelope, verifier) {
     transaction.set(r.anchorRef, {schemaVersion: SCHEMA_VERSION, generation, envelope, verifier, pinnedAt: FieldValue.serverTimestamp()});
 }
 
-async function registerVaultAuth(request, {db, FieldValue, now = Date.now}) {
+async function registerVaultAuth(request, {db, FieldValue, now = Date.now, requireTrustedReference = false}) {
     const uid = sessionOf(request, {now, secondFactor: true});
     const operationId = operationIdOf(request.data);
     const authHash = authHashOf(request.data?.authKey);
@@ -169,6 +169,19 @@ async function registerVaultAuth(request, {db, FieldValue, now = Date.now}) {
         if (envelopeDigest(envelope) !== digest) {
             audit(transaction, r.auditRef, FieldValue, 'vault-auth-rejected', {actorUid: uid, context: 'digest-mismatch'});
             return {reject: ['failed-precondition', 'ENVELOPE_DIGEST_MISMATCH']};
+        }
+        if (requireTrustedReference) {
+            // Provisioning is a separate operation. Never seed this reference from the
+            // registration request or the client-writable legacy document.
+            const reference = await transaction.get(db.collection('vaultRegistrationReferences').doc(uid));
+            const trusted = reference.exists ? reference.data() : null;
+            if (trusted?.schemaVersion !== 1) {
+                return {reject: ['failed-precondition', 'VAULT_REGISTRATION_REFERENCE_REQUIRED']};
+            }
+            if (!sameHash(trusted.authHash, authHash) || !sameHash(trusted.envelopeDigest, digest) ||
+                !sameHash(trusted.verifierDigest, envelopeDigest(verifier))) {
+                return {reject: ['permission-denied', 'VAULT_REGISTRATION_REFERENCE_MISMATCH']};
+            }
         }
         transaction.set(r.envelopeRef, {schemaVersion: SCHEMA_VERSION, generation: 1, envelope, verifier, authHash,
             authVersion: AUTH_VERSION, origin: 'registered', registeredAt: FieldValue.serverTimestamp(),
@@ -387,7 +400,8 @@ function createVaultEnvelopeCallables({onCall, HttpsError, getFirestore, FieldVa
     };
     const options = {region: 'europe-west1', enforceAppCheck: true};
     return {
-        registerVaultAuth: onCall(options, wrap(registerVaultAuth)),
+        registerVaultAuth: onCall(options, wrap((request, deps) =>
+            registerVaultAuth(request, {...deps, requireTrustedReference: true}))),
         initializeVaultEnvelope: onCall(options, wrap(initializeVaultEnvelope)),
         replaceVaultEnvelope: onCall(options, wrap(replaceVaultEnvelope)),
         readVaultEnvelopeHistory: onCall(options, wrap(readVaultEnvelopeHistory)),
