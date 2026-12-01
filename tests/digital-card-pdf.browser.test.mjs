@@ -316,8 +316,10 @@ test('Vault recovery kit downloads locally and confirms from the saved copy', as
         assert.equal(download.suggestedFilename(), 'kit-recupero-vault.pdf');
         const file = path.join(dir, 'kit.pdf');
         await download.saveAs(file);
-        const pdfText = await extractPdfText(await readFile(file));
-        const groupedKey = pdfText.match(/[A-Z2-7]{4}(?:-[A-Z2-7]{4}){7}/)?.[0];
+        const bytes = await readFile(file);
+        assert.equal((await PDFDocument.load(bytes)).getPageCount(), 1);
+        // The fixed kit uses a standard PDF font and literal ASCII text operators.
+        const groupedKey = bytes.toString('ascii').match(/\(([A-Z2-7]{4}(?:-[A-Z2-7]{4}){7})\)\s+Tj/)?.[1];
         assert.ok(groupedKey, 'downloaded kit contains a formatted synthetic key');
 
         await tab.getByRole('button', {name: 'Continue'}).click();
