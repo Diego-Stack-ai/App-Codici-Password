@@ -1,14 +1,16 @@
 import {prepareSecretKeyEnrollment} from './vault-secret-key.js';
 
-export function enrollWithSecretKeyKit({vaultKey, uid, dialog, signal}) {
-    if (signal?.aborted) return Promise.resolve(null);
-    return prepareSecretKeyEnrollment(vaultKey, uid, kit => {
+export async function enrollWithSecretKeyKit({vaultKey, uid, dialog, signal}) {
+    if (signal?.aborted) return null;
+    const envelope = await prepareSecretKeyEnrollment(vaultKey, uid, kit => {
         if (signal?.aborted) return null;
         return confirmKit(dialog, kit, signal);
     });
+    return signal?.aborted ? null : envelope;
 }
 
 function confirmKit(dialog, kit, signal) {
+    if (dialog.open) throw new Error('SECRET_KEY_DIALOG_BUSY');
     const output = dialog.querySelector('[data-secret-key-kit]');
     const form = dialog.querySelector('form');
     const input = form.querySelector('input');
