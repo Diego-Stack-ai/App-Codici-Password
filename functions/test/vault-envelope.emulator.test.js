@@ -1,5 +1,6 @@
 'use strict';
 
+const {cutoverSyntheticVault} = require('./vault-cutover-fixture.cjs');
 const {createRevocationAwareOnCall} = require('../session-revocation');
 // PR-A1 (issue #373), D5 opzione C: registrazione falsa e recupero del titolare su Firestore
 // emulato, con transazioni reali dell'Admin SDK e buste create e aperte dalle stesse funzioni
@@ -158,22 +159,9 @@ test('registration reference is checked in a real Firestore transaction',
             const ownerAnchor = current.collection('anchor').doc('owner');
             const recoveredFromKit = await unwrapVaultKeyWithSecretKey(nextEnvelope, secretKey, uid);
             assert.equal(await decryptRequiredValue(replacement, recoveredFromKit), 'Synthetic record');
-            const cutover = expectedRevision => db.runTransaction(async tx => {
-                const [vault, records, anchor, legacy] = await Promise.all([
-                    tx.get(current), tx.get(inventory), tx.get(ownerAnchor), tx.get(legacyRef)
-                ]);
-                const [source] = records.docs;
-                if (records.size !== 1 || source.id !== record.id) throw new Error('SYNTHETIC_MIGRATION_INVENTORY_CHANGED');
-                if (vault.data()?.generation !== 1 || source.data()?.revision !== expectedRevision ||
-                    source.data()?.ciphertext !== firstCiphertext ||
-                    envelopeDigest(anchor.data()?.envelope ?? {}) !== digest ||
-                    envelopeDigest(legacy.data()?.vaultKeyEnvelope ?? {}) !== digest) throw new Error('SYNTHETIC_MIGRATION_CONFLICT');
-                tx.update(record, {ciphertext: replacement, revision: expectedRevision + 1});
-                tx.update(current, {unlockMode: 'secret-key', generation: 2,
-                    secretKeyEnvelopeGeneration: 2, secretKeyEnvelope: nextEnvelope,
-                    envelope: FieldValue.delete(), verifier: FieldValue.delete()});
-                tx.delete(ownerAnchor);
-                tx.delete(legacyRef);
+            const cutover = expectedRevision => cutoverSyntheticVault({
+                db, current, inventory, ownerAnchor, legacyRef, digest, nextEnvelope,
+                expectedRecords: [{id: record.id, revision: expectedRevision, ciphertext: firstCiphertext, replacement}],
             });
             await record.update({revision: 2});
             await assert.rejects(cutover(1), /SYNTHETIC_MIGRATION_CONFLICT/);
