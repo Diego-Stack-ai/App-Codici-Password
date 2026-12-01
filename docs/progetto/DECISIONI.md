@@ -10,6 +10,21 @@ Fonte: Diego, chat del 30/11/2026 («uguale all'azienda»).
 - **Ciclo di vita come l'azienda:** cambiare la selezione o la linguetta cancella il PDF preparato. Restano invariati il blocco della Vault, il logout, la regola «solo Condividi» sul telefono e il ripiego su Scarica se la condivisione fallisce.
 - **Cornice della Vault:** `profileTab=pdf-summary` ammesso anche per `profilo_privato`, come già per `dati_azienda`.
 
+<a id="busta-vault-a1-2026-12-01"></a>
+
+## 01/12/2026 — Secret Key, PR-A1: forma della busta lato server
+
+Fonte: decisioni di Diego D1–D5 nella issue #373 (commenti 7273390268 e 7277454416); scelte tecniche di Claude Code da sottoporre al riesame Codex.
+
+1. **Registrazione (D1):** `registerVaultAuth` richiede login recente (5 minuti) e secondo fattore TOTP nel token; registra solo l'impronta della busta che il client ha appena aperto e rifiuta una seconda chiave diversa (`ALREADY_REGISTERED`).
+2. **Storico (D2):** leggibile solo con `readVaultEnvelopeHistory`, con login recente, secondo fattore e voce nel registro; l'impronta `authHash` non viene mai restituita.
+3. **Modifiche:** sostituzione e ripristino richiedono `vaultAuthKey` (di cui il server conserva solo lo SHA-256) e la generazione attesa; il ripristino richiede la prova anche per la versione scelta.
+   Il motivo `secret-key` resta disabilitato (`SECRET_KEY_MIGRATION_DISABLED`): `rotate()` archivierebbe le buste Master, contro D3 (riesame Codex 7302801987).
+4. **Transizione:** la busta corrente resta copiata in `users/{uid}/settings/security`, così le versioni attuali dell'app continuano ad aprire la Vault fino alle Rules della PR-A2.
+5. **Pubblicazione:** le sei callable sono escluse dal censimento delle Functions pubblicabili; serviranno uno scope dedicato e un ordine separato.
+6. **Recupero del titolare (D5), opzione C scelta da Diego in chat il 01/12/2026:** oggi non esiste un riferimento autenticato e indipendente che dimostri che `authKey` derivi dalla chiave della busta (analisi nella #389, commento 7303080066). Una registrazione con chiave diversa diventa **contestata**: da quel momento le modifiche alla busta sono respinte (`REGISTRATION_CONTESTED`), mai l'apertura. La annulla solo `resolveVaultAuthContest`, con login recente, TOTP e un codice di recupero MFA fra quelli che esistevano alla registrazione (copia delle impronte salvata dal server); il codice usato viene consumato anche per il recupero MFA. La busta registrata resta anche come **busta di recupero** (`vaultEnvelopes/{uid}/anchor/owner`), fuori dallo storico: né la rotazione né una sostituzione la toccano, cambia solo quando il titolare annulla una contestazione (riesame Codex 7304447482).
+7. **Limite accettato da Diego in chat il 01/12/2026:** se chi ha già sessione e TOTP rigenera i codici di recupero *prima* di registrare la propria chiave, il titolare non può annullare la contestazione; conserva comunque l'apertura dei dati con la Master dalla busta di recupero. Non si aggiunge un fattore indipendente: andrebbe creato da una sessione dell'app e non coprirebbe lo stesso caso. Lavoro successivo, in una PR separata: avviso via email al titolare quando vengono rigenerati i codici di recupero e quando una registrazione viene contestata.
+
 <a id="secret-key-revoca-busta-2026-11-29"></a>
 
 ## 29/11/2026 — Secret Key: revoca e busta, decisioni di progetto

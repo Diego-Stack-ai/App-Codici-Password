@@ -20,7 +20,9 @@ manageSharedVaultData manageAccountWidget manageWidgetProfile trashSyncRecord re
 sendDeadlinePushTest manageReceivedDeadline respondToInvitation onInviteDeletedNotification cleanupInviteRevocationMarkers deleteContactIfUnused
 onInviteCreated onInviteWritten onPrivateAccountWritten onCompanyAccountWritten checkDeadlines onScadenzaCreated onScadenzaUpdated
 onScadenzaDeleted purgeExpiredAuditEvents manageFullVaultRecovery readRecoveryBackupAsset`.trim().split(/\s+/).sort());
-export const EXCLUDED_FUNCTIONS = Object.freeze(['manageBackupRestoreV2', 'createMfaRecoveryCodes', 'recoverMfaWithCode', 'revokeAllSessions'].sort());
+export const EXCLUDED_FUNCTIONS = Object.freeze(['manageBackupRestoreV2', 'createMfaRecoveryCodes', 'recoverMfaWithCode', 'revokeAllSessions',
+    'registerVaultAuth', 'initializeVaultEnvelope', 'replaceVaultEnvelope', 'readVaultEnvelopeHistory', 'restoreVaultEnvelope',
+    'resolveVaultAuthContest'].sort());
 export function verifyRecoveryCanaryWorkflow(source) {
     const workflow = parseYaml(source), input = workflow.on?.workflow_dispatch?.inputs?.release_scope;
     // Accept only complete historical/current contracts or the bounded B3 proposal.

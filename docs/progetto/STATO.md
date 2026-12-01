@@ -8,11 +8,17 @@
 
 Nel Profilo la Scheda PDF lascia la Tessera digitale e ha una linguetta sua, ordinata come quella di Dati azienda, con scelta dei dati indipendente dalla Tessera ([decisione](DECISIONI.md#profilo-scheda-pdf-2026-11-30)). Collaudo sintetico in Chromium, anche con iPhone emulato e nella cornice della Vault ([esiti](../evidenze/COLLAUDI.md#profilo-scheda-pdf-2026-11-30)). Non distribuita: serve una versione nuova; la prova su Safari iPhone reale resta da fare.
 
+<a id="busta-vault-a1-2026-12-01"></a>
+
+## Secret Key, PR-A1 — busta della Vault lato server in master, non pubblicata
+
+Unita con la PR #389 dopo il riesame Codex favorevole su `f0d95fb1`, limitato alla preparazione server inerte. Sei callable della busta con prova di possesso e recupero del titolare (D5, opzione C), escluse da ogni pubblicazione e non chiamate dall'app. Mancano client, transizione con i client precedenti e Rules della nuova busta. [Evidenze](../evidenze/COLLAUDI.md#busta-vault-a1-2026-12-01).
+
 <a id="revoca-funzione-2026-11-30"></a>
 
-## Revoca globale — Rules e Functions pubblicate, revokeAllSessions ancora da pubblicare
+## Revoca globale — attiva lato server
 
-Il deploy del 30/11 (run 46453813101) ha pubblicato le 43 Functions del censimento e le Rules Firestore e Storage con il controllo della revoca, ma non `revokeAllSessions`, esclusa da quel censimento. Finché quella callable non viene pubblicata con lo scope dedicato `revoke-all-sessions`, il confine `sessionRevocations/{uid}` non viene scritto e la revoca non scatta; il comportamento resta quello precedente. [Evidenze](../evidenze/COLLAUDI.md#revoca-globale-2026-11-29).
+Il deploy del 30/11 (run 46453813101) ha pubblicato le 43 Functions del censimento e le Rules Firestore e Storage con il controllo della revoca; il deploy con scope `revoke-all-sessions` (run 46470405865, master `5e41bd4d`) ha pubblicato `revokeAllSessions`, che ora scrive il confine `sessionRevocations/{uid}`. L'avviso immediato sugli altri dispositivi arriva con la prossima versione dell'app. [Evidenze](../evidenze/COLLAUDI.md#revoca-globale-2026-11-29).
 
 <a id="revoca-globale-2026-11-29"></a>
 
