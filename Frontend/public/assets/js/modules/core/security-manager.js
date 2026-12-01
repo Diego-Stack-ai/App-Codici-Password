@@ -319,8 +319,8 @@ export async function ensureVaultKeyMaterial(options = {}) {
         finally {if (_unlockPromise === frameOperation) _unlockPromise = null;}
     }
     if (_vaultKeyMaterial && !isVaultUnlocked()) softLock();
-    if (_vaultKeyMaterial && !forceReload) return _vaultKeyMaterial;
-    if (_unlockPromise && !forceReload) return _unlockPromise;
+    if (_vaultKeyMaterial && !forceReload && !options.readUnlockState) return _vaultKeyMaterial;
+    if (_unlockPromise && !forceReload && !options.readUnlockState) return _unlockPromise;
 
     const operation = ensureVaultKeyMaterialInternal(options);
     _unlockPromise = operation;
@@ -351,6 +351,39 @@ async function ensureFrameMaterial(fresh) {
 }
 
 async function ensureVaultKeyMaterialInternal(options = {}) {
+    if (options.readUnlockState) {
+        const uid = auth.currentUser?.uid;
+        const generation = _sessionGeneration;
+        const assertCurrent = () => assertCurrentSession(uid, generation, options.signal);
+        const {unlockVaultFromServer} = await import('./vault-secret-key.js');
+        let usedLegacy = false;
+        const material = await unlockVaultFromServer({
+            uid,
+            assertCurrent,
+            readUnlockState: options.readUnlockState,
+            readSecretKey: async () => (await showInputModal(
+                "SBLOCCO VAULT", '', "Secret Key", "Inserisci o incolla la Secret Key dal kit.",
+                {vaultSecret: true, signal: options.signal}
+            )) || null,
+            unlockLegacy: () => {
+                usedLegacy = true;
+                return ensureLegacyVaultKeyMaterial(options);
+            }
+        });
+        assertCurrent();
+        if (!material) throw new Error("Chiave di crittografia non fornita.");
+        if (!usedLegacy) {
+            _vaultKeyMaterial = material;
+            _vaultAutoUnlock = false;
+            _isSoftLocked = false;
+            updateGlobalState();
+        }
+        return material;
+    }
+    return ensureLegacyVaultKeyMaterial(options);
+}
+
+async function ensureLegacyVaultKeyMaterial(options) {
     const generation = _sessionGeneration;
     const forceReload = typeof options === 'boolean' ? options : !!options.forceReload;
     const promptImmediately = typeof options === 'object' && options.promptImmediately === true;
