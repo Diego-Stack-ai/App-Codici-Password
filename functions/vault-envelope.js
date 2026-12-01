@@ -197,6 +197,9 @@ async function initializeVaultEnvelope(request, {db, FieldValue, now = Date.now}
         if (current.exists) return {reject: ['failed-precondition', 'ALREADY_INITIALIZED']};
         // Una busta già presente nella posizione precedente va registrata, non sostituita.
         if (legacy.exists && legacy.data().vaultKeyEnvelope) return {reject: ['failed-precondition', 'LEGACY_ENVELOPE_EXISTS']};
+        if (legacy.exists && Object.hasOwn(legacy.data(), 'verifier')) {
+            return {reject: ['failed-precondition', 'LEGACY_VERIFIER_EXISTS']};
+        }
         transaction.set(r.envelopeRef, {schemaVersion: SCHEMA_VERSION, generation: 1, envelope, verifier, authHash,
             authVersion: AUTH_VERSION, origin: 'initialized', registeredAt: FieldValue.serverTimestamp(),
             updatedAt: FieldValue.serverTimestamp(), lastOperationId: operationId,
