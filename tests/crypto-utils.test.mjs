@@ -14,6 +14,7 @@ const {
   unwrapVaultKey,
   encrypt,
   decrypt,
+  decryptRequiredValue,
   createVaultKeyring,
 } = await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`);
 
@@ -200,4 +201,27 @@ test('Secret Key enrollment returns an envelope only after a correct kit entry',
   await assert.rejects(prepareSecretKeyEnrollment(vaultKey, uid, async kit => {
     return (kit[0] === 'A' ? 'B' : 'A') + kit.slice(1);
   }));
+});
+
+test('Master-to-Secret-Key rotation recovers the migrated record without the old data key', async () => {
+  const uid = 'synthetic-migration-user';
+  const master = 'Synthetic migration Master only';
+  const previousKey = Buffer.alloc(32, 7).toString('base64');
+  const nextKey = Buffer.alloc(32, 8).toString('base64');
+  const previousEnvelope = await wrapVaultKey(previousKey, master);
+  const oldRecord = await encrypt('Synthetic migration record', previousKey);
+
+  const unwrappedPrevious = await unwrapVaultKey(previousEnvelope, master);
+  const plaintext = await decryptRequiredValue(oldRecord, unwrappedPrevious);
+  const migratedRecord = await encrypt(plaintext, nextKey);
+  let savedKit;
+  const nextEnvelope = await prepareSecretKeyEnrollment(nextKey, uid, async kit => {
+    savedKit = kit;
+    return kit;
+  });
+
+  const recovered = await unwrapVaultKeyWithSecretKey(nextEnvelope, savedKit, uid);
+  assert.equal(await decryptRequiredValue(migratedRecord, recovered), 'Synthetic migration record');
+  await assert.rejects(decryptRequiredValue(migratedRecord, unwrappedPrevious), /Dato non leggibile/);
+  assert.equal(await decryptRequiredValue(oldRecord, unwrappedPrevious), 'Synthetic migration record');
 });
