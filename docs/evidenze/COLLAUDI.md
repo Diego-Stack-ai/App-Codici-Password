@@ -12,12 +12,13 @@ Base `master` `2344e536`. Solo dati sintetici.
   - Le sezioni dell'anteprima coincidono con le righe del PDF.
   - Senza dati: `CARD_PDF_EMPTY`.
   - Il modello passato al generatore resta `{title, photo, rows}`.
-- **Pannello** (`tests/digital-card-pdf.browser.test.mjs`, 16/16): layout aziendale (`company-pdf-card`, legenda «Dati da includere», tre `company-profile-action`). Inoltre:
+- **Pannello** (`tests/digital-card-pdf.browser.test.mjs`, 17/17): layout aziendale (`company-pdf-card`, legenda «Dati da includere», tre `company-profile-action`). Inoltre:
   - le caselle partono come deciso;
   - cambiare la selezione azzera PDF e anteprima;
   - il nuovo PDF segue la scelta;
   - selezione vuota rifiutata;
   - restano verdi i casi della #382: solo Condividi sul telefono, ripiego su Scarica, annullamento.
+  - il ripiego su Scarica vale per il singolo PDF (riesame Codex 7305984224 nella #381): condivisione fallita → Scarica ricompare; cambio di selezione → ripiego azzerato; nuovo PDF condivisibile → solo Condividi. Il test fallisce sul codice precedente.
 - **Cornice reale** (`test:digital-card-pdf-emulators`, desktop e iPhone emulato):
   - `?profileTab=pdf-summary` apre la linguetta nella cornice;
   - il PDF non sta più nella Tessera;

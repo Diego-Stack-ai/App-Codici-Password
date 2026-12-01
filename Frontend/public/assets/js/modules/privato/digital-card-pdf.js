@@ -44,7 +44,9 @@ export function mountDigitalCardPdf(root, {getSource, events = window, getUser =
         status
     ]);
     const clearPreview = () => {for (const node of preview.querySelectorAll('h3, dt, dd')) node.textContent = ''; preview.replaceChildren();};
-    const clear = () => {bytes?.fill(0); bytes = null; save.disabled = send.disabled = true; clearPreview();};
+    // Il ripiego su Scarica vale per il singolo PDF: azzerato il PDF, la visibilità torna quella
+    // decisa per il dispositivo (riesame Codex sulla #387, commento 7305984224 nella #381).
+    const clear = () => {bytes?.fill(0); bytes = null; save.disabled = send.disabled = true; save.hidden = shareOnly; clearPreview();};
     const dispose = () => {
         if (disposed) return; disposed = true; attempt++; abort.abort(); unsubscribe(); actions.dispose(); clear(); host.remove();
     };
@@ -108,8 +110,9 @@ export function mountDigitalCardPdf(root, {getSource, events = window, getUser =
                     createElement('dl', {}, section.rows.flatMap(row => [createElement('dt', {textContent: row.label}), createElement('dd', {textContent: row.value})])));
             }
             send.disabled = !actions.canShare(bytes);
-            // Se la condivisione non accetta questo file, Scarica torna disponibile come ripiego.
-            if (send.disabled) save.hidden = false;
+            // Visibilità rivalutata a ogni nuovo PDF: Scarica ricompare solo se la condivisione
+            // non accetta questo file.
+            save.hidden = shareOnly && !send.disabled;
             save.disabled = false;
             show(send.disabled ? 'digital_card_pdf_ready_download' : save.hidden ? 'digital_card_pdf_ready_share_only' : 'digital_card_pdf_ready_share');
         } catch (error) {

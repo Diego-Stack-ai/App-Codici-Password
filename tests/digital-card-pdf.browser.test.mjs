@@ -48,7 +48,7 @@ const page = `<!doctype html><meta charset="utf-8"><body><div id="root"></div><s
     navigator.share = async data => {window.__card.shares.push({name: data.files[0].name, title: data.title, size: data.files[0].size,
       activation: navigator.userActivation?.isActive ?? null});
       if (params.get('cancel') === 'yes') throw new DOMException('cancel', 'AbortError');
-      if (params.get('shareFail') === 'yes') throw new DOMException('denied', 'NotAllowedError');};
+      if (params.get('shareFail') === 'yes' && window.__card.shareFails !== false) throw new DOMException('denied', 'NotAllowedError');};
   } else {navigator.canShare = undefined; navigator.share = undefined;}
   // Scheda PDF del profilo: la scelta dei dati è nel pannello, indipendente dalla Tessera.
   const source = {userData: {nome: 'Mario', cognome: 'Rossi', photoURL: '${PHOTO_URL}',
@@ -198,6 +198,29 @@ test('telefono: se Condividi fallisce, Scarica ricompare e scarica il PDF già p
         assert.equal(await button(tab, 'digital_card_pdf_download').isDisabled(), false);
         const {bytes, text} = await downloaded(tab);
         assert.ok(bytes.length > 1000); assert.match(text, /Mario Rossi/);
+        assert.deepEqual(errors, []);
+    } finally {await context.close();}
+});
+
+test('telefono: il ripiego vale per il singolo PDF — condivisione fallita, nuova selezione, nuovo PDF solo con Condividi', async () => {
+    const {context, tab, errors} = await open({share: true, phone: true, shareFail: true});
+    try {
+        await prepare(tab, 'digital_card_pdf_ready_share_only');
+        await button(tab, 'digital_card_pdf_share').tap();
+        await tab.waitForFunction(() => /^digital_card_pdf_unavailable/.test(document.querySelector('[data-digital-card-pdf] [role=status]')?.textContent || ''));
+        assert.equal(await button(tab, 'digital_card_pdf_download').isVisible(), true, 'ripiego sul PDF fallito');
+        // Cambio di selezione: il PDF viene azzerato e il ripiego con lui.
+        await tab.evaluate(() => {window.__card.shareFails = false;});
+        await tab.check('[data-pdf-group=fiscal]');
+        assert.equal(await status(tab), 'profile_pdf_selection_changed');
+        assert.equal(await button(tab, 'digital_card_pdf_download').isVisible(), false);
+        await prepare(tab, 'digital_card_pdf_ready_share_only');
+        assert.equal(await button(tab, 'digital_card_pdf_download').isVisible(), false, 'sul nuovo PDF resta solo Condividi');
+        assert.equal(await button(tab, 'digital_card_pdf_share').isVisible(), true);
+        assert.equal(await button(tab, 'digital_card_pdf_share').isDisabled(), false);
+        await button(tab, 'digital_card_pdf_share').tap();
+        await tab.waitForFunction(() => window.__card.shares.length === 2);
+        assert.equal(await button(tab, 'digital_card_pdf_download').isVisible(), false, 'condivisione riuscita: nessun ripiego');
         assert.deepEqual(errors, []);
     } finally {await context.close();}
 });
