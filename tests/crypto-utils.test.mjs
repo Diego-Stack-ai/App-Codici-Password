@@ -303,3 +303,26 @@ test('the manager accepts recovered key material only for an active Secret Key s
   }}), /SESSION_CHANGED/);
   assert.equal(accepted, 1);
 });
+
+test('rewrapping a sharing identity preserves ECDH with an existing peer', async () => {
+  const source = await readFile(
+    new URL('../Frontend/public/assets/js/modules/core/sharing-identity.js', import.meta.url),
+    'utf8',
+  );
+  const {createSharingIdentity, openSharingIdentity, rewrapSharingIdentity} = await import(
+    `data:text/javascript;base64,${Buffer.from(source).toString('base64')}`
+  );
+  const uid = 'synthetic-sharing-user';
+  const vaultKeyMaterial = Buffer.alloc(32, 3).toString('base64');
+  const nextVaultKeyMaterial = Buffer.alloc(32, 4).toString('base64');
+  const identity = await createSharingIdentity({uid, vaultKeyMaterial});
+  const options = {...identity, uid, vaultKeyMaterial};
+  const previous = await openSharingIdentity(options);
+  const privateEnvelope = await rewrapSharingIdentity(options, nextVaultKeyMaterial);
+  const migrated = await openSharingIdentity({...options, privateEnvelope, vaultKeyMaterial: nextVaultKeyMaterial});
+  assert.equal(migrated.keyId, previous.keyId);
+  const peer = await crypto.subtle.generateKey({name: 'ECDH', namedCurve: 'P-256'}, false, ['deriveBits']);
+  const exchange = key => crypto.subtle.deriveBits({name: 'ECDH', public: peer.publicKey}, key, 256);
+  assert.deepEqual(await exchange(migrated.privateKey), await exchange(previous.privateKey));
+  await assert.rejects(openSharingIdentity({...options, privateEnvelope}), /SHARING_IDENTITY_AUTHENTICITY_INVALID/);
+});
