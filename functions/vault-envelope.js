@@ -293,6 +293,7 @@ async function readVaultEnvelopeHistory(request, {db, FieldValue, now = Date.now
         const [current, history, anchor] = await Promise.all([transaction.get(r.envelopeRef), transaction.get(r.historyCollection),
             transaction.get(r.anchorRef)]);
         if (!current.exists) fail('failed-precondition', 'NOT_REGISTERED');
+        if (current.data().unlockMode === 'secret-key') fail('failed-precondition', 'VAULT_LEGACY_HISTORY_DISABLED');
         const entries = history.docs.map(entry => entry.data()).filter(entry => Number.isSafeInteger(entry?.generation))
             .sort((a, b) => b.generation - a.generation)
             .map(entry => ({generation: entry.generation, envelope: entry.envelope, verifier: entry.verifier, reason: entry.reason,
