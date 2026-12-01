@@ -159,9 +159,9 @@ test('registration reference is checked in a real Firestore transaction',
             const ownerAnchor = current.collection('anchor').doc('owner');
             const recoveredFromKit = await unwrapVaultKeyWithSecretKey(nextEnvelope, secretKey, uid);
             assert.equal(await decryptRequiredValue(replacement, recoveredFromKit), 'Synthetic record');
-            const cutover = expectedRevision => cutoverSyntheticVault({
+            const cutover = (expectedRevision, additionalRecords = []) => cutoverSyntheticVault({
                 db, current, inventory, ownerAnchor, legacyRef, digest, nextEnvelope,
-                expectedRecords: [{id: record.id, revision: expectedRevision, ciphertext: firstCiphertext, replacement}],
+                expectedRecords: [{id: record.id, revision: expectedRevision, ciphertext: firstCiphertext, replacement}, ...additionalRecords],
             });
             await record.update({revision: 2});
             await assert.rejects(cutover(1), /SYNTHETIC_MIGRATION_CONFLICT/);
@@ -169,13 +169,18 @@ test('registration reference is checked in a real Firestore transaction',
             assert.equal((await record.get()).data().ciphertext, firstCiphertext);
             assert.equal((await ownerAnchor.get()).exists, true);
             assert.equal((await legacyRef.get()).exists, true);
-            await addedRecord.set({ciphertext: await encrypt('Synthetic concurrent record', key), revision: 1});
+            const addedCiphertext = await encrypt('Synthetic concurrent record', key);
+            await addedRecord.set({ciphertext: addedCiphertext, revision: 1});
             await assert.rejects(cutover(2), /SYNTHETIC_MIGRATION_INVENTORY_CHANGED/);
             assert.deepEqual(await callables.readVaultUnlockState(request()), {uid, mode: 'legacy'});
             assert.equal((await record.get()).data().ciphertext, firstCiphertext);
             assert.equal((await ownerAnchor.get()).exists, true);
-            await addedRecord.delete();
-            await cutover(2);
+            const addedReplacement = await encrypt(await decryptRequiredValue(addedCiphertext, key), nextKey);
+            assert.equal(await decryptRequiredValue(addedReplacement, recoveredFromKit), 'Synthetic concurrent record');
+            await cutover(2, [{id: addedRecord.id, revision: 1, ciphertext: addedCiphertext, replacement: addedReplacement}]);
+            const migratedAdditionalRecord = (await addedRecord.get()).data();
+            assert.equal(migratedAdditionalRecord.revision, 2);
+            assert.equal(await decryptRequiredValue(migratedAdditionalRecord.ciphertext, nextKey), 'Synthetic concurrent record');
             assert.equal((await ownerAnchor.get()).exists, false);
             assert.equal((await legacyRef.get()).exists, false);
             assert.equal((await current.get()).data().envelope, undefined);
