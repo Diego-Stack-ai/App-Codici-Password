@@ -47,48 +47,16 @@ export function createVaultKeyring(primaryKey, legacyKey = null) {
     return `CPVK2:${bufferToBase64(new TextEncoder().encode(JSON.stringify({ primaryKey, legacyKey })))}`;
 }
 
-function readVaultKeyring(value) {
+function encryptionKeyCandidates(keyMaterial) {
+    const value = String(keyMaterial || '');
+    if (!value.startsWith('CPVK2:')) return [value];
     try {
-        return JSON.parse(new TextDecoder().decode(base64ToBuffer(value.slice(6))));
+        const keyring = JSON.parse(new TextDecoder().decode(base64ToBuffer(value.slice(6))));
+        return [keyring.primaryKey, keyring.legacyKey].filter(Boolean);
     } catch (error) {
         throw new Error('VAULT_KEYRING_INVALID');
     }
 }
-
-function encryptionKeyCandidates(keyMaterial) {
-    const value = String(keyMaterial || '');
-    if (!value.startsWith('CPVK2:')) return [value];
-    const keyring = readVaultKeyring(value);
-    return [keyring?.primaryKey, keyring?.legacyKey].filter(Boolean);
-}
-// Derive the server proof from the primary Vault key, including for legacy keyrings.
-export async function deriveVaultAuthKey(keyMaterial, uid) {
-    if (typeof uid !== 'string' || !uid || typeof keyMaterial !== 'string') {
-        throw new Error('VAULT_AUTH_CONTEXT_INVALID');
-    }
-    const primary = canonicalBase64ToBuffer(
-        keyMaterial.startsWith('CPVK2:') ? readVaultKeyring(keyMaterial)?.primaryKey : keyMaterial
-    );
-    try {
-        if (primary.length !== 32) throw new Error('VAULT_PRIMARY_KEY_INVALID');
-        const material = await crypto.subtle.importKey('raw', primary, 'HKDF', false, ['deriveBits']);
-        const encoder = new TextEncoder();
-        const bits = new Uint8Array(await crypto.subtle.deriveBits({
-            name: 'HKDF',
-            hash: 'SHA-256',
-            salt: encoder.encode(uid),
-            info: encoder.encode('CodiciPassword:vault-auth:v1')
-        }, material, 256));
-        try {
-            return bufferToBase64(bits).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '');
-        } finally {
-            bits.fill(0);
-        }
-    } finally {
-        primary.fill(0);
-    }
-}
-
 async function importPasswordMaterial(password) {
     const encoded = new TextEncoder().encode(String(password).normalize('NFC').trim());
     try { return await crypto.subtle.importKey('raw', encoded, 'PBKDF2', false, ['deriveKey']); }
