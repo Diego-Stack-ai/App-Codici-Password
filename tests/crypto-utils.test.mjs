@@ -7,6 +7,7 @@ const source = await readFile(
   'utf8',
 );
 const {
+  deriveVaultAuthKey,
   createVaultVerifier,
   verifyVaultVerifier,
   VERIFIER_ITERATIONS,
@@ -155,4 +156,20 @@ test('Secret Key rejects invalid characters and lengths', () => {
   for (const invalid of [null, key.slice(1), key + 'A', key.toLowerCase(), key.replace('2', '0'), key + '\n']) {
     assert.throws(() => normalizeSecretKey(invalid), /SECRET_KEY_INVALID/);
   }
+});
+
+test('Vault proof uses only the canonical primary key and binds the account', async () => {
+  const {hkdfSync} = await import('node:crypto');
+  const primary = Buffer.alloc(32, 7);
+  const encoded = primary.toString('base64');
+  const legacy = Buffer.alloc(32, 8).toString('base64');
+  const uid = 'synthetic-user';
+  const expected = Buffer.from(
+    hkdfSync('sha256', primary, uid, 'CodiciPassword:vault-auth:v1', 32),
+  ).toString('base64url');
+
+  assert.equal(await deriveVaultAuthKey(encoded, uid), expected);
+  assert.equal(await deriveVaultAuthKey(createVaultKeyring(encoded, legacy), uid), expected);
+  assert.notEqual(await deriveVaultAuthKey(encoded, 'another-user'), expected);
+  await assert.rejects(deriveVaultAuthKey(createVaultKeyring(null, legacy), uid), /BASE64_INVALID/);
 });
