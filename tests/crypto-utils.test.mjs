@@ -34,6 +34,18 @@ test('legacy 100000-iteration format remains readable with CPVK2 fallback',async
   const fixture=Buffer.concat([salt,iv,cipher]).toString('base64');
   assert.equal(await decrypt(fixture,password),plain);
   assert.equal(await decrypt(fixture,createVaultKeyring('synthetic-new-key',password)),plain);
+
+  const uid = 'synthetic-legacy-user';
+  const nextKey = Buffer.alloc(32, 9).toString('base64');
+  const oldKeyring = createVaultKeyring(Buffer.alloc(32, 7).toString('base64'), password);
+  const upgraded = await encrypt(await decryptRequiredValue(fixture, oldKeyring), nextKey);
+  assert.ok(upgraded.startsWith('CPFE2.'));
+
+  const secret = generateSecretKey();
+  const envelope = await wrapVaultKeyWithSecretKey(nextKey, secret, uid);
+  const recovered = await unwrapVaultKeyWithSecretKey(envelope, secret, uid);
+  assert.equal(await decryptRequiredValue(upgraded, recovered), plain);
+  await assert.rejects(decryptRequiredValue(upgraded, oldKeyring), /Dato non leggibile/);
 });
 
 test('runtime CPFE2 legge il formato corrente e scrive nuove cifrature CPFE2',async()=>{
