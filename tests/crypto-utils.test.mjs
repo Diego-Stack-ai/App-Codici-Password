@@ -132,3 +132,27 @@ test('il verifier v2 respinge password errata, manomissione e costo KDF ridotto'
   assert.equal(await verifyVaultVerifier(tampered, MARKER, 'MasterPassword!123456'), false);
   assert.equal(await verifyVaultVerifier({...verifier, iterations: 100000}, MARKER, 'MasterPassword!123456'), false);
 });
+
+const secretKeySource = await readFile(
+  new URL('../Frontend/public/assets/js/modules/core/vault-secret-key.js', import.meta.url),
+  'utf8',
+);
+const {generateSecretKey, formatSecretKey, normalizeSecretKey} = await import(
+  `data:text/javascript;base64,${Buffer.from(secretKeySource).toString('base64')}`
+);
+
+test('Secret Key format round-trips generated and pasted keys', () => {
+  const key = generateSecretKey();
+  assert.match(key, /^[A-Z2-7]{32}$/);
+  const formatted = formatSecretKey(key);
+  assert.match(formatted, /^[A-Z2-7]{4}(?:-[A-Z2-7]{4}){7}$/);
+  assert.equal(normalizeSecretKey(formatted.replaceAll('-', ' ')), key);
+  assert.equal(normalizeSecretKey(formatted), key);
+});
+
+test('Secret Key rejects invalid characters and lengths', () => {
+  const key = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+  for (const invalid of [null, key.slice(1), key + 'A', key.toLowerCase(), key.replace('2', '0'), key + '\n']) {
+    assert.throws(() => normalizeSecretKey(invalid), /SECRET_KEY_INVALID/);
+  }
+});
