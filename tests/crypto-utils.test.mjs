@@ -138,7 +138,7 @@ const secretKeySource = await readFile(
   new URL('../Frontend/public/assets/js/modules/core/vault-secret-key.js', import.meta.url),
   'utf8',
 );
-const {generateSecretKey, formatSecretKey, normalizeSecretKey} = await import(
+const {generateSecretKey, formatSecretKey, normalizeSecretKey, wrapVaultKeyWithSecretKey, unwrapVaultKeyWithSecretKey} = await import(
   `data:text/javascript;base64,${Buffer.from(secretKeySource).toString('base64')}`
 );
 
@@ -172,4 +172,18 @@ test('Vault proof uses only the canonical primary key and binds the account', as
   assert.equal(await deriveVaultAuthKey(createVaultKeyring(encoded, legacy), uid), expected);
   assert.notEqual(await deriveVaultAuthKey(encoded, 'another-user'), expected);
   await assert.rejects(deriveVaultAuthKey(createVaultKeyring(null, legacy), uid), /BASE64_INVALID/);
+});
+
+test('Secret Key envelope unlocks only for the matching account and key', async () => {
+  const secret = generateSecretKey();
+  const uid = 'synthetic-user';
+  const vaultKey = Buffer.alloc(32, 7).toString('base64');
+  const envelope = await wrapVaultKeyWithSecretKey(vaultKey, secret, uid);
+  assert.equal(await unwrapVaultKeyWithSecretKey(envelope, formatSecretKey(secret), uid), vaultKey);
+  const wrongSecret = (secret[0] === 'A' ? 'B' : 'A') + secret.slice(1);
+  await assert.rejects(unwrapVaultKeyWithSecretKey(envelope, wrongSecret, uid));
+  await assert.rejects(unwrapVaultKeyWithSecretKey(envelope, secret, 'different-user'));
+  const wrappedKey = (envelope.wrappedKey[0] === 'A' ? 'B' : 'A') + envelope.wrappedKey.slice(1);
+  await assert.rejects(unwrapVaultKeyWithSecretKey({...envelope, wrappedKey}, secret, uid));
+  await assert.rejects(unwrapVaultKeyWithSecretKey({...envelope, version: 2}, secret, uid));
 });
