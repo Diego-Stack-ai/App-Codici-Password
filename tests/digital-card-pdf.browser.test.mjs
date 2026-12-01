@@ -289,7 +289,7 @@ test('logout, account change and leaving the page remove the panel and the prepa
 
 test('the collaudo made no external requests', () => {assert.deepEqual(externalRequests, []);});
 
-test('Vault recovery kit downloads locally and confirms from the saved copy', async () => {
+test('Vault recovery kit confirms and unlocks a record in a fresh browser context', async () => {
     const {context, tab, errors} = await open({phone: true});
     const dir = await mkdtemp(path.join(tmpdir(), 'vault-kit-browser-'));
     try {
@@ -327,9 +327,33 @@ test('Vault recovery kit downloads locally and confirms from the saved copy', as
         assert.equal(await tab.locator('[data-secret-key-download]').isVisible(), false);
         await tab.getByLabel('Secret Key', {exact: true}).fill(groupedKey);
         await tab.getByRole('button', {name: 'Confirm'}).click();
-        assert.equal(await tab.evaluate(async () => (await window.kitResult)?.type), 'vault-secret-key-envelope');
+        const savedVault = await tab.evaluate(async () => {
+            const {encrypt} = await import('/assets/js/modules/core/crypto-utils.js');
+            const vaultKey = btoa(String.fromCharCode(...new Uint8Array(32).fill(7)));
+            return {envelope: await window.kitResult, record: await encrypt('Synthetic vault record', vaultKey)};
+        });
+        assert.equal(savedVault.envelope.type, 'vault-secret-key-envelope');
         assert.equal(await tab.locator('dialog input').inputValue(), '');
         assert.deepEqual(errors, []);
+        await context.close();
+
+        const fresh = await open({phone: true});
+        try {
+            const recovered = await fresh.tab.evaluate(async ({savedVault, groupedKey}) => {
+                const {unwrapVaultKeyWithSecretKey} = await import('/assets/js/modules/core/vault-secret-key.js');
+                const {decryptRequiredValue} = await import('/assets/js/modules/core/crypto-utils.js');
+                const uid = 'synthetic-user';
+                const wrongKey = (groupedKey[0] === 'A' ? 'B' : 'A') + groupedKey.slice(1);
+                const wrongRejected = await unwrapVaultKeyWithSecretKey(savedVault.envelope, wrongKey, uid)
+                    .then(() => false, () => true);
+                const key = await unwrapVaultKeyWithSecretKey(savedVault.envelope, groupedKey, uid);
+                return {wrongRejected, value: await decryptRequiredValue(savedVault.record, key)};
+            }, {savedVault, groupedKey});
+            assert.deepEqual(recovered, {wrongRejected: true, value: 'Synthetic vault record'});
+            assert.deepEqual(fresh.errors, []);
+        } finally {
+            await fresh.context.close();
+        }
     } finally {
         await context.close();
         await rm(dir, {recursive: true, force: true});
