@@ -149,16 +149,18 @@ export async function unlockVaultFromServer({readUnlockState, ...options}) {
     return resolveVaultUnlockMaterial({...options, state});
 }
 
-export async function unlockVaultForManager({uid, assertCurrent, readUnlockState, showInputModal, signal, unlockLegacy}) {
+export async function unlockVaultForManager({uid, assertCurrent, showInputModal, options, accept, unlockLegacy}) {
     let usedLegacy = false;
     const material = await unlockVaultFromServer({
-        uid, assertCurrent, readUnlockState,
+        uid, assertCurrent, readUnlockState: options.readUnlockState,
         readSecretKey: async () => (await showInputModal('SBLOCCO VAULT', '', 'Secret Key',
-            'Inserisci o incolla la Secret Key dal kit.', {vaultSecret: true, signal})) || null,
+            'Inserisci o incolla la Secret Key dal kit.', {vaultSecret: true, signal: options.signal})) || null,
         unlockLegacy: () => {
             usedLegacy = true;
             return unlockLegacy();
         }
     });
-    return {material, usedLegacy};
+    assertCurrent();
+    if (!material) throw new Error('Chiave di crittografia non fornita.');
+    return usedLegacy ? material : accept(material);
 }
