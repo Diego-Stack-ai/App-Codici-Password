@@ -93,7 +93,7 @@ test('registration reference is checked in a real Firestore transaction',
     {skip: !allowed, timeout: 60000}, async () => {
         const {generateVaultKey, wrapVaultKey, createVaultVerifier} = await import(CRYPTO_UTILS);
         const source = fs.readFileSync(path.resolve(path.dirname(require.resolve('../vault-envelope')), '../Frontend/public/assets/js/modules/core/vault-secret-key.js'), 'utf8');
-        const {deriveVaultAuthKey, generateSecretKey, wrapVaultKeyWithSecretKey, unlockVaultFromServer} = await import(`data:text/javascript,${encodeURIComponent(source)}`);
+        const {deriveVaultAuthKey, generateSecretKey, wrapVaultKeyWithSecretKey, unlockVaultForManager} = await import(`data:text/javascript,${encodeURIComponent(source)}`);
         const app = initializeApp({projectId: 'demo-vault-envelope'}, `vault-reference-${crypto.randomUUID()}`);
         const db = getFirestore(app);
         const uid = `synthetic-${crypto.randomUUID()}`;
@@ -149,11 +149,22 @@ test('registration reference is checked in a real Firestore transaction',
             }), {code: 'failed-precondition', message: 'VAULT_LEGACY_WRITE_DISABLED'});
             assert.equal((await current.get()).data().generation, 2);
 
-            assert.equal(await unlockVaultFromServer({
-                uid, readUnlockState: () => callables.readVaultUnlockState(request()),
-                assertCurrent() {}, readSecretKey: async () => secretKey,
-                unlockLegacy: async () => {throw new Error('Legacy unlock must not be used');}
-            }), nextKey);
+            let accepted = 0;
+            const unlock = {
+                uid,
+                options: {readUnlockState: () => callables.readVaultUnlockState(request())},
+                assertCurrent() {},
+                showInputModal: async () => secretKey,
+                accept(material) {accepted++; return material;},
+                unlockLegacy: () => assert.fail('Secret Key unlock entered the legacy path'),
+            };
+            assert.equal(await unlockVaultForManager(unlock), nextKey);
+            await assert.rejects(unlockVaultForManager({
+                ...unlock,
+                options: {readUnlockState: () => callables.readVaultUnlockState({data: {}})},
+                showInputModal: () => assert.fail('Unauthenticated request opened the Secret Key prompt'),
+            }), {code: 'unauthenticated', message: 'AUTH_REQUIRED'});
+            assert.equal(accepted, 1);
         } finally {
             await Promise.all([db.recursiveDelete(current), legacyRef.delete(), reference.delete(),
                 db.recursiveDelete(db.doc(`users/${uid}`))]);
