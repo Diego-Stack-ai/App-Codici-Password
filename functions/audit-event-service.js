@@ -59,7 +59,9 @@ const AUDIT_EVENT_ACTIONS = Object.freeze([
     'vault-envelope-replaced',
     'vault-envelope-restored',
     'vault-envelope-history-read',
-    'vault-auth-rejected'
+    'vault-auth-rejected',
+    'vault-auth-contested',
+    'vault-auth-contest-resolved'
 ]);
 const ACTION_SET = new Set(AUDIT_EVENT_ACTIONS);
 
@@ -89,8 +91,11 @@ const ACTION_FIELDS = Object.freeze({
     'vault-envelope-replaced': Object.freeze({required: ['actorUid', 'generation', 'context'], optional: ['removedGenerations']}),
     'vault-envelope-restored': Object.freeze({required: ['actorUid', 'generation', 'sourceGeneration'], optional: []}),
     'vault-envelope-history-read': Object.freeze({required: ['actorUid', 'generation'], optional: []}),
-    // `context` è il codice del rifiuto in minuscolo (auth-mismatch, already-registered, digest-mismatch).
-    'vault-auth-rejected': Object.freeze({required: ['actorUid', 'context'], optional: []})
+    // `context` è il codice del rifiuto in minuscolo (auth-mismatch, already-registered, digest-mismatch, registration-contested, contest-code).
+    'vault-auth-rejected': Object.freeze({required: ['actorUid', 'context'], optional: []}),
+    // D5, opzione C: registrazione contestata e annullamento con codice di recupero MFA.
+    'vault-auth-contested': Object.freeze({required: ['actorUid', 'generation'], optional: []}),
+    'vault-auth-contest-resolved': Object.freeze({required: ['actorUid', 'generation', 'sourceGeneration'], optional: []})
 });
 const AUDIT_PAYLOAD_KEYS = Object.freeze(['schemaVersion', 'action',
     ...[...new Set(Object.values(ACTION_FIELDS)

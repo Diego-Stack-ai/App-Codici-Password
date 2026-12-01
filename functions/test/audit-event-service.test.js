@@ -122,7 +122,7 @@ test("AUDIT_PAYLOAD_KEYS è esattamente l'unione dei campi ammessi", () => {
   assert.deepEqual([...AUDIT_PAYLOAD_KEYS], ["accountId", "action", "actorUid", "context", "cycle", "generation", "guestKnown",
     "guestUid", "inviteCreatedAt", "neutralized", "neutralizedSharingEntries", "removedGenerations", "revision", "schemaVersion",
     "sharingCycle", "sourceGeneration", "suspendedSharingEntries"]);
-  assert.equal(AUDIT_EVENT_ACTIONS.length, 12);
+  assert.equal(AUDIT_EVENT_ACTIONS.length, 14);
 });
 
 test("le basi opache dell'invito si leggono solo da auditRef e responseAuditRef", () => {

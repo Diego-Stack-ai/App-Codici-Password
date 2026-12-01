@@ -5,7 +5,7 @@
 // server conserva solo `authHash` = SHA-256(vaultAuthKey) e non registra mai chiavi, buste
 // o impronte nei log o nel registro di audit.
 const crypto = require('crypto');
-const {hasRecentAuthentication} = require('./recovery-security');
+const {hasRecentAuthentication, normalizeRecoveryCode, recoveryCodeHash} = require('./recovery-security');
 const {buildAuditEvent} = require('./audit-event-service');
 
 const HISTORY_LIMIT = 5;
@@ -22,6 +22,7 @@ const KEY_ORIGINS = Object.freeze(['random', 'random-with-legacy-fallback']);
 const BASE64 = /^[A-Za-z0-9+/]+={0,2}$/;
 const AUTH_KEY = /^[A-Za-z0-9_-]{43}$/;
 const OPERATION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const HEX64 = /^[0-9a-f]{64}$/;
 
 class VaultEnvelopeError extends Error {
     constructor(code, reason) {super(reason); this.code = code; this.reason = reason;}
@@ -90,6 +91,7 @@ function refs(db, uid, operationId) {
         historyCollection: envelopeRef.collection('history'),
         operationRef: envelopeRef.collection('operations').doc(operationId),
         legacyRef: db.collection('users').doc(uid).collection('settings').doc('security'),
+        recoveryRef: db.collection('mfaRecovery').doc(uid),
         auditRef: db.collection('users').doc(uid).collection('auditEvents').doc(`vault:${operationId}`)
     };
 }
@@ -114,6 +116,16 @@ function mirrorLegacy(transaction, legacyRef, envelope, verifier) {
     transaction.set(legacyRef, {vaultKeyEnvelope: envelope, verifier}, {merge: true});
 }
 
+// D5, opzione C (scelta di Diego del 01/12/2026): alla registrazione il server conserva una
+// copia delle impronte dei codici di recupero MFA esistenti in quel momento. Solo uno di quei
+// codici può annullare una registrazione contestata: rigenerare i codici dopo la registrazione
+// non dà a chi ha solo sessione e TOTP un modo per cancellare la contestazione.
+function contestSnapshot(recovery) {
+    const hashes = recovery.exists ? recovery.data()?.codeHashes : null;
+    if (!Array.isArray(hashes)) return [];
+    return [...new Set(hashes.filter(value => typeof value === 'string' && HEX64.test(value)))].slice(0, 20);
+}
+
 async function registerVaultAuth(request, {db, FieldValue, now = Date.now}) {
     const uid = sessionOf(request, {now, secondFactor: true});
     const operationId = operationIdOf(request.data);
@@ -124,10 +136,19 @@ async function registerVaultAuth(request, {db, FieldValue, now = Date.now}) {
     const outcome = await db.runTransaction(async transaction => {
         const previous = await previousResult(transaction, r.operationRef, 'register');
         if (previous) return {result: previous};
-        const [current, legacy] = await Promise.all([transaction.get(r.envelopeRef), transaction.get(r.legacyRef)]);
+        const [current, legacy, recovery] = await Promise.all([transaction.get(r.envelopeRef), transaction.get(r.legacyRef),
+            transaction.get(r.recoveryRef)]);
         if (current.exists) {
-            if (sameHash(current.data().authHash, authHash)) return {result: {generation: current.data().generation, alreadyRegistered: true}};
-            audit(transaction, r.auditRef, FieldValue, 'vault-auth-rejected', {actorUid: uid, context: 'already-registered'});
+            const stored = current.data();
+            if (sameHash(stored.authHash, authHash)) return {result: {generation: stored.generation, alreadyRegistered: true, contested: stored.contested === true}};
+            // Una chiave diversa contesta la registrazione: da qui le modifiche alla busta sono
+            // bloccate (mai l'apertura) finché il titolare non la annulla con un codice di recupero.
+            if (stored.contested !== true) {
+                transaction.set(r.envelopeRef, {contested: true, contestedAt: FieldValue.serverTimestamp()}, {merge: true});
+                audit(transaction, r.auditRef, FieldValue, 'vault-auth-contested', {actorUid: uid, generation: stored.generation});
+            } else {
+                audit(transaction, r.auditRef, FieldValue, 'vault-auth-rejected', {actorUid: uid, context: 'already-registered'});
+            }
             return {reject: ['failed-precondition', 'ALREADY_REGISTERED']};
         }
         const envelope = legacy.exists ? legacy.data().vaultKeyEnvelope : null;
@@ -141,7 +162,8 @@ async function registerVaultAuth(request, {db, FieldValue, now = Date.now}) {
         }
         transaction.set(r.envelopeRef, {schemaVersion: SCHEMA_VERSION, generation: 1, envelope, verifier, authHash,
             authVersion: AUTH_VERSION, origin: 'registered', registeredAt: FieldValue.serverTimestamp(),
-            updatedAt: FieldValue.serverTimestamp(), lastOperationId: operationId});
+            updatedAt: FieldValue.serverTimestamp(), lastOperationId: operationId,
+            contested: false, contestCodeHashes: contestSnapshot(recovery)});
         audit(transaction, r.auditRef, FieldValue, 'vault-auth-registered', {actorUid: uid, generation: 1});
         return {result: recordOperation(transaction, r.operationRef, FieldValue, 'register', {generation: 1, alreadyRegistered: false})};
     });
@@ -159,13 +181,15 @@ async function initializeVaultEnvelope(request, {db, FieldValue, now = Date.now}
     const outcome = await db.runTransaction(async transaction => {
         const previous = await previousResult(transaction, r.operationRef, 'initialize');
         if (previous) return {result: previous};
-        const [current, legacy] = await Promise.all([transaction.get(r.envelopeRef), transaction.get(r.legacyRef)]);
+        const [current, legacy, recovery] = await Promise.all([transaction.get(r.envelopeRef), transaction.get(r.legacyRef),
+            transaction.get(r.recoveryRef)]);
         if (current.exists) return {reject: ['failed-precondition', 'ALREADY_INITIALIZED']};
         // Una busta già presente nella posizione precedente va registrata, non sostituita.
         if (legacy.exists && legacy.data().vaultKeyEnvelope) return {reject: ['failed-precondition', 'LEGACY_ENVELOPE_EXISTS']};
         transaction.set(r.envelopeRef, {schemaVersion: SCHEMA_VERSION, generation: 1, envelope, verifier, authHash,
             authVersion: AUTH_VERSION, origin: 'initialized', registeredAt: FieldValue.serverTimestamp(),
-            updatedAt: FieldValue.serverTimestamp(), lastOperationId: operationId});
+            updatedAt: FieldValue.serverTimestamp(), lastOperationId: operationId,
+            contested: false, contestCodeHashes: contestSnapshot(recovery)});
         mirrorLegacy(transaction, r.legacyRef, envelope, verifier);
         audit(transaction, r.auditRef, FieldValue, 'vault-envelope-initialized', {actorUid: uid, generation: 1});
         return {result: recordOperation(transaction, r.operationRef, FieldValue, 'initialize', {generation: 1})};
@@ -175,8 +199,8 @@ async function initializeVaultEnvelope(request, {db, FieldValue, now = Date.now}
 }
 
 // Sposta la corrente nello storico e tiene solo le ultime HISTORY_LIMIT voci.
-async function rotate(transaction, r, current, next, FieldValue, reason) {
-    const history = await transaction.get(r.historyCollection);
+async function rotate(transaction, r, current, next, FieldValue, reason, preloaded = null) {
+    const history = preloaded || await transaction.get(r.historyCollection);
     const generation = current.generation;
     transaction.set(r.historyRef(generation), {schemaVersion: SCHEMA_VERSION, generation, envelope: current.envelope,
         verifier: current.verifier, authHash: current.authHash, reason, replacedAt: FieldValue.serverTimestamp()});
@@ -193,6 +217,11 @@ async function guardedCurrent(transaction, r, FieldValue, uid, authHash, expecte
     const snapshot = await transaction.get(r.envelopeRef);
     if (!snapshot.exists) return {reject: ['failed-precondition', 'NOT_REGISTERED']};
     const current = snapshot.data();
+    // Registrazione contestata: nessuna modifica, nemmeno con la prova corrente.
+    if (current.contested === true) {
+        audit(transaction, r.auditRef, FieldValue, 'vault-auth-rejected', {actorUid: uid, context: 'registration-contested'});
+        return {reject: ['failed-precondition', 'REGISTRATION_CONTESTED']};
+    }
     if (!sameHash(current.authHash, authHash)) {
         audit(transaction, r.auditRef, FieldValue, 'vault-auth-rejected', {actorUid: uid, context: 'auth-mismatch'});
         return {reject: ['permission-denied', 'AUTH_MISMATCH']};
@@ -238,7 +267,7 @@ async function readVaultEnvelopeHistory(request, {db, FieldValue, now = Date.now
             .map(entry => ({generation: entry.generation, envelope: entry.envelope, verifier: entry.verifier, reason: entry.reason,
                 replacedAt: typeof entry.replacedAt?.toMillis === 'function' ? entry.replacedAt.toMillis() : null}));
         audit(transaction, r.auditRef, FieldValue, 'vault-envelope-history-read', {actorUid: uid, generation: current.data().generation});
-        return {generation: current.data().generation, entries};
+        return {generation: current.data().generation, contested: current.data().contested === true, entries};
     });
 }
 
@@ -272,6 +301,58 @@ async function restoreVaultEnvelope(request, {db, FieldValue, now = Date.now}) {
     return outcome.result;
 }
 
+// D5, opzione C: annulla una registrazione contestata. Servono login recente, TOTP e un codice
+// di recupero MFA fra quelli esistenti alla registrazione; il titolare indica la busta che ha
+// aperto con la propria chiave (la corrente o una dello storico) e la nuova prova di possesso.
+// La busta corrente viene archiviata, il codice usato viene consumato.
+async function resolveVaultAuthContest(request, {db, FieldValue, now = Date.now}) {
+    const uid = sessionOf(request, {now, secondFactor: true});
+    const operationId = operationIdOf(request.data);
+    const authHash = authHashOf(request.data?.authKey);
+    const {sourceGeneration, expectedGeneration, envelopeDigest: digest} = request.data || {};
+    const code = normalizeRecoveryCode(request.data?.recoveryCode);
+    if (code.length !== 16 || !positiveInteger(sourceGeneration) || !positiveInteger(expectedGeneration) ||
+        typeof digest !== 'string' || !HEX64.test(digest)) fail('invalid-argument', 'SCHEMA_INVALID');
+    const codeHash = recoveryCodeHash(code);
+    const r = refs(db, uid, operationId);
+    const outcome = await db.runTransaction(async transaction => {
+        const previous = await previousResult(transaction, r.operationRef, 'resolve');
+        if (previous) return {result: previous};
+        const [snapshot, recovery, history] = await Promise.all([transaction.get(r.envelopeRef), transaction.get(r.recoveryRef),
+            transaction.get(r.historyCollection)]);
+        if (!snapshot.exists) return {reject: ['failed-precondition', 'NOT_REGISTERED']};
+        const current = snapshot.data();
+        if (current.contested !== true) return {reject: ['failed-precondition', 'NOT_CONTESTED']};
+        if (current.generation !== expectedGeneration) return {reject: ['aborted', 'GENERATION_CHANGED']};
+        const allowed = Array.isArray(current.contestCodeHashes) ? current.contestCodeHashes : [];
+        if (!allowed.some(value => sameHash(value, codeHash))) {
+            audit(transaction, r.auditRef, FieldValue, 'vault-auth-rejected', {actorUid: uid, context: 'contest-code'});
+            return {reject: ['permission-denied', 'CONTEST_CODE_INVALID']};
+        }
+        const source = sourceGeneration === current.generation ? current
+            : history.docs.map(entry => entry.data()).find(entry => entry?.generation === sourceGeneration);
+        if (!source) return {reject: ['not-found', 'HISTORY_ENTRY_MISSING']};
+        if (!validEnvelope(source.envelope) || envelopeDigest(source.envelope) !== digest) {
+            audit(transaction, r.auditRef, FieldValue, 'vault-auth-rejected', {actorUid: uid, context: 'digest-mismatch'});
+            return {reject: ['failed-precondition', 'ENVELOPE_DIGEST_MISMATCH']};
+        }
+        const generation = current.generation + 1;
+        await rotate(transaction, r, current, {envelope: source.envelope, verifier: source.verifier, authHash, contested: false,
+            contestCodeHashes: allowed.filter(value => !sameHash(value, codeHash)), lastOperationId: operationId},
+        FieldValue, 'contest-resolved', history);
+        // Lo stesso codice non vale più neppure per il recupero MFA.
+        const stored = recovery.exists ? recovery.data() : null;
+        if (Array.isArray(stored?.codeHashes) && stored.codeHashes.includes(codeHash)) {
+            const remaining = stored.codeHashes.filter(value => value !== codeHash);
+            transaction.set(r.recoveryRef, {codeHashes: remaining, remaining: remaining.length, updatedAt: FieldValue.serverTimestamp()}, {merge: true});
+        }
+        audit(transaction, r.auditRef, FieldValue, 'vault-auth-contest-resolved', {actorUid: uid, generation, sourceGeneration});
+        return {result: recordOperation(transaction, r.operationRef, FieldValue, 'resolve', {generation})};
+    });
+    if (outcome.reject) fail(...outcome.reject);
+    return outcome.result;
+}
+
 // Adatta le funzioni pure alle callable: codici stabili in details.reason, mai il contenuto.
 function createVaultEnvelopeCallables({onCall, HttpsError, getFirestore, FieldValue, now = Date.now}) {
     const wrap = handler => async request => {
@@ -288,7 +369,8 @@ function createVaultEnvelopeCallables({onCall, HttpsError, getFirestore, FieldVa
         initializeVaultEnvelope: onCall(options, wrap(initializeVaultEnvelope)),
         replaceVaultEnvelope: onCall(options, wrap(replaceVaultEnvelope)),
         readVaultEnvelopeHistory: onCall(options, wrap(readVaultEnvelopeHistory)),
-        restoreVaultEnvelope: onCall(options, wrap(restoreVaultEnvelope))
+        restoreVaultEnvelope: onCall(options, wrap(restoreVaultEnvelope)),
+        resolveVaultAuthContest: onCall(options, wrap(resolveVaultAuthContest))
     };
 }
 
@@ -296,5 +378,5 @@ module.exports = {
     HISTORY_LIMIT, REPLACE_REASONS, DISABLED_REASONS, VaultEnvelopeError,
     validEnvelope, validVerifier, canonicalJson, envelopeDigest, authHashOf, sameHash,
     registerVaultAuth, initializeVaultEnvelope, replaceVaultEnvelope, readVaultEnvelopeHistory, restoreVaultEnvelope,
-    createVaultEnvelopeCallables
+    resolveVaultAuthContest, createVaultEnvelopeCallables
 };

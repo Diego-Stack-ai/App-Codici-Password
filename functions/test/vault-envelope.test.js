@@ -6,8 +6,9 @@ const crypto = require('crypto');
 const {
     HISTORY_LIMIT, VaultEnvelopeError, validEnvelope, validVerifier, canonicalJson, envelopeDigest, authHashOf, sameHash,
     registerVaultAuth, initializeVaultEnvelope, replaceVaultEnvelope, readVaultEnvelopeHistory, restoreVaultEnvelope,
-    createVaultEnvelopeCallables
+    createVaultEnvelopeCallables, resolveVaultAuthContest
 } = require('../vault-envelope');
+const {recoveryCodeHash} = require('../recovery-security');
 
 const NOW = 1_800_000_000_000;
 const now = () => NOW;
@@ -92,8 +93,12 @@ const auditOf = (db, n) => db.docs.get(`users/${UID}/auditEvents/vault:${opId(n)
 const rejects = (promise, code, reason) => assert.rejects(promise, error =>
     error instanceof VaultEnvelopeError && error.code === code && error.reason === reason);
 
+// Codici di recupero MFA sintetici del titolare, generati prima della registrazione.
+const OWNER_CODES = ['AAAA-BBBB-CCCC-DDD2', 'EEEE-FFFF-GGGG-HHH3'];
+const recoveryPath = `mfaRecovery/${UID}`;
 function legacyDb(extra = {}) {
-    return memoryDb({[legacyPath]: {vaultKeyEnvelope: envelope(1), verifier: verifier(1)}, ...extra});
+    return memoryDb({[legacyPath]: {vaultKeyEnvelope: envelope(1), verifier: verifier(1)},
+        [recoveryPath]: {codeHashes: OWNER_CODES.map(recoveryCodeHash), remaining: OWNER_CODES.length, version: 1}, ...extra});
 }
 async function registered() {
     const db = legacyDb();
@@ -165,14 +170,22 @@ test('registerVaultAuth: impronta diversa dalla busta salvata → rifiuto con au
     assert.equal(auditOf(db, 2).context, 'digest-mismatch');
 });
 
-test('registerVaultAuth: una seconda chiave diversa non sostituisce la prima (ALREADY_REGISTERED)', async () => {
+test('registerVaultAuth (D5-C): una seconda chiave diversa non sostituisce la prima e contesta la registrazione', async () => {
     const db = await registered();
+    assert.deepEqual(db.docs.get(envelopePath).contestCodeHashes, OWNER_CODES.map(recoveryCodeHash), 'copia dei codici esistenti');
+    assert.equal(db.docs.get(envelopePath).contested, false);
     await rejects(registerVaultAuth(request({operationId: opId(3), authKey: authKey(2), envelopeDigest: envelopeDigest(envelope(1))}), {db, FieldValue, now}),
         'failed-precondition', 'ALREADY_REGISTERED');
-    assert.equal(db.docs.get(envelopePath).authHash, authHashOf(authKey(1)));
-    assert.equal(auditOf(db, 3).context, 'already-registered');
+    const stored = db.docs.get(envelopePath);
+    assert.equal(stored.authHash, authHashOf(authKey(1)));
+    assert.equal(stored.contested, true);
+    assert.deepEqual(stored.envelope, envelope(1), 'la busta resta apribile');
+    assert.equal(auditOf(db, 3).action, 'vault-auth-contested');
+    await rejects(registerVaultAuth(request({operationId: opId(9), authKey: authKey(2), envelopeDigest: envelopeDigest(envelope(1))}), {db, FieldValue, now}),
+        'failed-precondition', 'ALREADY_REGISTERED');
+    assert.equal(auditOf(db, 9).context, 'already-registered');
     const same = await registerVaultAuth(request({operationId: opId(4), authKey: authKey(1), envelopeDigest: envelopeDigest(envelope(1))}), {db, FieldValue, now});
-    assert.deepEqual(same, {generation: 1, alreadyRegistered: true});
+    assert.deepEqual(same, {generation: 1, alreadyRegistered: true, contested: true});
 });
 
 test('registerVaultAuth: busta precedente assente o verificatore da migrare → nessuna registrazione', async () => {
@@ -312,7 +325,8 @@ test('createVaultEnvelopeCallables: App Check, regione, codici stabili e nessun 
     console.error = (...args) => errors.push(args.join(' '));
     try {
         const callables = createVaultEnvelopeCallables({onCall, HttpsError, getFirestore, FieldValue, now});
-        assert.deepEqual(Object.keys(callables).sort(), ['initializeVaultEnvelope', 'readVaultEnvelopeHistory', 'registerVaultAuth', 'replaceVaultEnvelope', 'restoreVaultEnvelope']);
+        assert.deepEqual(Object.keys(callables).sort(), ['initializeVaultEnvelope', 'readVaultEnvelopeHistory', 'registerVaultAuth', 'replaceVaultEnvelope',
+            'resolveVaultAuthContest', 'restoreVaultEnvelope']);
         assert.ok(registered.every(options => options.enforceAppCheck === true && options.region === 'europe-west1'));
         await assert.rejects(callables.registerVaultAuth(request({operationId: opId(60), authKey: authKey(1), envelopeDigest: 'f'.repeat(64)})),
             error => error instanceof HttpsError && error.code === 'failed-precondition' && error.details.reason === 'ENVELOPE_DIGEST_MISMATCH');
@@ -331,4 +345,91 @@ test('replaceVaultEnvelope (D3): il passaggio alla Secret Key resta disabilitato
     assert.equal(db.writes, writes, 'nessuna scrittura');
     assert.deepEqual(db.docs.get(envelopePath).envelope, envelope(1));
     assert.equal([...db.docs.keys()].some(key => key.startsWith(`${envelopePath}/history/`)), false, 'nessuna busta Master archiviata');
+});
+
+// D5, opzione C: registrazione falsa con sessione e TOTP, recupero del solo titolare.
+async function hijacked() {
+    // Chi ha sessione e TOTP registra per primo la propria chiave (9) e sostituisce la busta.
+    const db = legacyDb();
+    await registerVaultAuth(request({operationId: opId(80), authKey: authKey(9), envelopeDigest: envelopeDigest(envelope(1))}), {db, FieldValue, now});
+    await replaceVaultEnvelope(request({operationId: opId(81), authKey: authKey(9), envelope: envelope(9), verifier: verifier(9),
+        expectedGeneration: 1, reason: 'master-change'}), {db, FieldValue, now});
+    // Il titolare sblocca con la Master, tenta la registrazione e la contesta.
+    await rejects(registerVaultAuth(request({operationId: opId(82), authKey: authKey(1), envelopeDigest: envelopeDigest(envelope(1))}), {db, FieldValue, now}),
+        'failed-precondition', 'ALREADY_REGISTERED');
+    return db;
+}
+const resolve = (n, fields) => request({operationId: opId(n), authKey: authKey(1), recoveryCode: OWNER_CODES[0], sourceGeneration: 1,
+    expectedGeneration: 2, envelopeDigest: envelopeDigest(envelope(1)), ...fields});
+
+test('D5-C: con la registrazione contestata nessuna modifica passa, la busta del titolare resta leggibile', async () => {
+    const db = await hijacked();
+    assert.equal(db.docs.get(envelopePath).contested, true);
+    await rejects(replaceVaultEnvelope(request({operationId: opId(83), authKey: authKey(9), envelope: envelope(10), verifier: verifier(10),
+        expectedGeneration: 2, reason: 'master-change'}), {db, FieldValue, now}), 'failed-precondition', 'REGISTRATION_CONTESTED');
+    await rejects(restoreVaultEnvelope(request({operationId: opId(84), authKey: authKey(9), sourceGeneration: 1, expectedGeneration: 2}), {db, FieldValue, now}),
+        'failed-precondition', 'REGISTRATION_CONTESTED');
+    assert.equal(auditOf(db, 83).context, 'registration-contested');
+    const history = await readVaultEnvelopeHistory(request({operationId: opId(85)}), {db, FieldValue, now});
+    assert.equal(history.contested, true);
+    assert.deepEqual(history.entries.find(entry => entry.generation === 1).envelope, envelope(1), 'il titolare apre ancora con la Master');
+});
+
+test('D5-C: la correzione con solo login e TOTP è respinta', async () => {
+    const db = await hijacked();
+    await rejects(resolveVaultAuthContest(resolve(86, {recoveryCode: undefined}), {db, FieldValue, now}), 'invalid-argument', 'SCHEMA_INVALID');
+    await rejects(resolveVaultAuthContest(resolve(87, {recoveryCode: 'ZZZZ-ZZZZ-ZZZZ-ZZZ9'}), {db, FieldValue, now}), 'permission-denied', 'CONTEST_CODE_INVALID');
+    assert.equal(auditOf(db, 87).context, 'contest-code');
+    await rejects(resolveVaultAuthContest({...resolve(89), auth: {uid: UID, token: token({secondFactor: false})}}, {db, FieldValue, now}),
+        'failed-precondition', 'SECOND_FACTOR_REQUIRED');
+    const stored = db.docs.get(envelopePath);
+    assert.equal(stored.contested, true);
+    assert.equal(stored.authHash, authHashOf(authKey(9)), 'nessuna correzione senza codice');
+});
+
+test('D5-C: codici rigenerati dopo la registrazione contestata non la annullano', async () => {
+    const db = await hijacked();
+    const fresh = 'QQQQ-RRRR-SSSS-TTT4';
+    db.docs.set(recoveryPath, {codeHashes: [recoveryCodeHash(fresh)], remaining: 1, version: 1});
+    await rejects(resolveVaultAuthContest(resolve(90, {authKey: authKey(9), recoveryCode: fresh, sourceGeneration: 2,
+        envelopeDigest: envelopeDigest(envelope(9))}), {db, FieldValue, now}), 'permission-denied', 'CONTEST_CODE_INVALID');
+    assert.equal(db.docs.get(envelopePath).contested, true);
+});
+
+test('D5-C: il titolare con login, TOTP e codice di recupero riprende la busta; il codice è consumato', async () => {
+    const db = await hijacked();
+    await rejects(resolveVaultAuthContest(resolve(91, {envelopeDigest: envelopeDigest(envelope(7))}), {db, FieldValue, now}),
+        'failed-precondition', 'ENVELOPE_DIGEST_MISMATCH');
+    await rejects(resolveVaultAuthContest(resolve(92, {expectedGeneration: 1}), {db, FieldValue, now}), 'aborted', 'GENERATION_CHANGED');
+    const result = await resolveVaultAuthContest(resolve(93), {db, FieldValue, now});
+    assert.deepEqual(result, {generation: 3});
+    const current = db.docs.get(envelopePath);
+    assert.equal(current.contested, false);
+    assert.deepEqual(current.envelope, envelope(1));
+    assert.equal(current.authHash, authHashOf(authKey(1)));
+    assert.deepEqual(current.contestCodeHashes, [recoveryCodeHash(OWNER_CODES[1])], 'codice usato tolto dalla copia');
+    assert.deepEqual(db.docs.get(recoveryPath).codeHashes, [recoveryCodeHash(OWNER_CODES[1])], 'e dai codici MFA');
+    assert.equal(db.docs.get(recoveryPath).remaining, 1);
+    assert.deepEqual(db.docs.get(legacyPath).vaultKeyEnvelope, envelope(1));
+    assert.deepEqual(db.docs.get(`${envelopePath}/history/2`).envelope, envelope(9), 'la busta falsa resta nello storico');
+    const event = auditOf(db, 93);
+    assert.equal(event.action, 'vault-auth-contest-resolved');
+    assert.equal(event.sourceGeneration, 1);
+    assert.equal(JSON.stringify(event).includes(recoveryCodeHash(OWNER_CODES[0])), false, 'nessuna impronta del codice nel registro');
+    // La chiave falsa non modifica più; il codice consumato non vale una seconda volta.
+    await rejects(replaceVaultEnvelope(request({operationId: opId(94), authKey: authKey(9), envelope: envelope(10), verifier: verifier(10),
+        expectedGeneration: 3, reason: 'master-change'}), {db, FieldValue, now}), 'permission-denied', 'AUTH_MISMATCH');
+    await rejects(registerVaultAuth(request({operationId: opId(95), authKey: authKey(9), envelopeDigest: envelopeDigest(envelope(1))}), {db, FieldValue, now}),
+        'failed-precondition', 'ALREADY_REGISTERED');
+    await rejects(resolveVaultAuthContest(resolve(96, {expectedGeneration: 3, sourceGeneration: 3}), {db, FieldValue, now}),
+        'permission-denied', 'CONTEST_CODE_INVALID');
+    // Ripetizione dello stesso operationId: stesso esito senza scritture.
+    const writes = db.writes;
+    assert.deepEqual(await resolveVaultAuthContest(resolve(93), {db, FieldValue, now}), {generation: 3});
+    assert.equal(db.writes, writes);
+});
+
+test('D5-C: senza contestazione la correzione non serve', async () => {
+    const db = await registered();
+    await rejects(resolveVaultAuthContest(resolve(97, {expectedGeneration: 1}), {db, FieldValue, now}), 'failed-precondition', 'NOT_CONTESTED');
 });

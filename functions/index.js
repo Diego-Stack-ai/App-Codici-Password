@@ -107,6 +107,7 @@ exports.initializeVaultEnvelope = vaultEnvelope.initializeVaultEnvelope;
 exports.replaceVaultEnvelope = vaultEnvelope.replaceVaultEnvelope;
 exports.readVaultEnvelopeHistory = vaultEnvelope.readVaultEnvelopeHistory;
 exports.restoreVaultEnvelope = vaultEnvelope.restoreVaultEnvelope;
+exports.resolveVaultAuthContest = vaultEnvelope.resolveVaultAuthContest;
 
 const vaultAccounts = createVaultAccountCallables({db: getFirestore(),
     hash: value => crypto.createHash('sha256').update(value).digest('hex'),

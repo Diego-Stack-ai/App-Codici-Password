@@ -6,7 +6,7 @@
 
 ## Secret Key, PR-A1 — busta della Vault lato server in PR in bozza
 
-Cinque callable della busta con prova di possesso, non pubblicate e non chiamate dall'app. Mancano client, prova di recupero del titolare (D5) e Rules della nuova busta. [Evidenze](../evidenze/COLLAUDI.md#busta-vault-a1-2026-12-01).
+Sei callable della busta con prova di possesso e recupero del titolare (D5, opzione C), non pubblicate e non chiamate dall'app. Mancano client, transizione con i client precedenti e Rules della nuova busta. [Evidenze](../evidenze/COLLAUDI.md#busta-vault-a1-2026-12-01).
 
 <a id="revoca-funzione-2026-11-30"></a>
 
