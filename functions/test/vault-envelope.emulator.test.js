@@ -93,7 +93,7 @@ test('registration reference is checked in a real Firestore transaction',
     {skip: !allowed, timeout: 60000}, async () => {
         const {generateVaultKey, wrapVaultKey, createVaultVerifier} = await import(CRYPTO_UTILS);
         const source = fs.readFileSync(path.resolve(path.dirname(require.resolve('../vault-envelope')), '../Frontend/public/assets/js/modules/core/vault-secret-key.js'), 'utf8');
-        const {deriveVaultAuthKey, generateSecretKey, wrapVaultKeyWithSecretKey, resolveVaultUnlockMaterial} = await import(`data:text/javascript,${encodeURIComponent(source)}`);
+        const {deriveVaultAuthKey, generateSecretKey, wrapVaultKeyWithSecretKey, unlockVaultFromServer} = await import(`data:text/javascript,${encodeURIComponent(source)}`);
         const app = initializeApp({projectId: 'demo-vault-envelope'}, `vault-reference-${crypto.randomUUID()}`);
         const db = getFirestore(app);
         const uid = `synthetic-${crypto.randomUUID()}`;
@@ -149,9 +149,9 @@ test('registration reference is checked in a real Firestore transaction',
             }), {code: 'failed-precondition', message: 'VAULT_LEGACY_WRITE_DISABLED'});
             assert.equal((await current.get()).data().generation, 2);
 
-            const state = await callables.readVaultUnlockState(request());
-            assert.equal(await resolveVaultUnlockMaterial({
-                uid, state, assertCurrent() {}, readSecretKey: async () => secretKey,
+            assert.equal(await unlockVaultFromServer({
+                uid, readUnlockState: () => callables.readVaultUnlockState(request()),
+                assertCurrent() {}, readSecretKey: async () => secretKey,
                 unlockLegacy: async () => {throw new Error('Legacy unlock must not be used');}
             }), nextKey);
         } finally {
