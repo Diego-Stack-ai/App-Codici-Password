@@ -340,16 +340,19 @@ test('Vault recovery kit confirms and unlocks a record in a fresh browser contex
         const fresh = await open({phone: true});
         try {
             const recovered = await fresh.tab.evaluate(async ({savedVault, groupedKey}) => {
-                const {unwrapVaultKeyWithSecretKey} = await import('/assets/js/modules/core/vault-secret-key.js');
+                const {resolveVaultUnlockMaterial} = await import('/assets/js/modules/core/vault-secret-key.js');
                 const {decryptRequiredValue} = await import('/assets/js/modules/core/crypto-utils.js');
                 const uid = 'synthetic-user';
+                const state = {uid, mode: 'secret-key', generation: 1, envelopeGeneration: 1, envelope: savedVault.envelope};
+                let legacyCalls = 0;
+                const options = {uid, state, assertCurrent() {}, unlockLegacy: async () => {legacyCalls++;}};
                 const wrongKey = (groupedKey[0] === 'A' ? 'B' : 'A') + groupedKey.slice(1);
-                const wrongRejected = await unwrapVaultKeyWithSecretKey(savedVault.envelope, wrongKey, uid)
+                const wrongRejected = await resolveVaultUnlockMaterial({...options, readSecretKey: async () => wrongKey})
                     .then(() => false, () => true);
-                const key = await unwrapVaultKeyWithSecretKey(savedVault.envelope, groupedKey, uid);
-                return {wrongRejected, value: await decryptRequiredValue(savedVault.record, key)};
+                const key = await resolveVaultUnlockMaterial({...options, readSecretKey: async () => groupedKey});
+                return {wrongRejected, legacyCalls, value: await decryptRequiredValue(savedVault.record, key)};
             }, {savedVault, groupedKey});
-            assert.deepEqual(recovered, {wrongRejected: true, value: 'Synthetic vault record'});
+            assert.deepEqual(recovered, {wrongRejected: true, legacyCalls: 0, value: 'Synthetic vault record'});
             assert.deepEqual(fresh.errors, []);
         } finally {
             await fresh.context.close();
