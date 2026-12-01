@@ -149,10 +149,12 @@ export async function unlockVaultFromServer({readUnlockState, ...options}) {
     return resolveVaultUnlockMaterial({...options, state});
 }
 
-export async function unlockVaultForManager({uid, assertCurrent, readUnlockState, readSecretKey, unlockLegacy}) {
+export async function unlockVaultForManager({uid, assertCurrent, readUnlockState, showInputModal, signal, unlockLegacy}) {
     let usedLegacy = false;
     const material = await unlockVaultFromServer({
-        uid, assertCurrent, readUnlockState, readSecretKey,
+        uid, assertCurrent, readUnlockState,
+        readSecretKey: async () => (await showInputModal('SBLOCCO VAULT', '', 'Secret Key',
+            'Inserisci o incolla la Secret Key dal kit.', {vaultSecret: true, signal})) || null,
         unlockLegacy: () => {
             usedLegacy = true;
             return unlockLegacy();
