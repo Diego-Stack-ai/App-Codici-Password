@@ -85,3 +85,16 @@ export async function unwrapVaultKeyWithSecretKey(envelope, secretKey, uid) {
         plaintext.fill(0);
     }
 }
+
+/**
+ * Ask the caller to present the kit and collect the user's copy before returning
+ * an envelope for registration. Cancellation or an incorrect copy returns no envelope.
+ */
+export async function prepareSecretKeyEnrollment(vaultKey, uid, confirmFromKit) {
+    const secretKey = generateSecretKey();
+    const envelope = await wrapVaultKeyWithSecretKey(vaultKey, secretKey, uid);
+    const enteredKey = await confirmFromKit(formatSecretKey(secretKey));
+    if (enteredKey === null) return null;
+    await unwrapVaultKeyWithSecretKey(envelope, enteredKey, uid);
+    return envelope;
+}
