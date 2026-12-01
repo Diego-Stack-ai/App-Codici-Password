@@ -138,7 +138,7 @@ const secretKeySource = await readFile(
   new URL('../Frontend/public/assets/js/modules/core/vault-secret-key.js', import.meta.url),
   'utf8',
 );
-const {deriveVaultAuthKey, generateSecretKey, formatSecretKey, normalizeSecretKey, wrapVaultKeyWithSecretKey, unwrapVaultKeyWithSecretKey, prepareSecretKeyEnrollment} = await import(
+const {resolveVaultUnlockMaterial, deriveVaultAuthKey, generateSecretKey, formatSecretKey, normalizeSecretKey, wrapVaultKeyWithSecretKey, unwrapVaultKeyWithSecretKey, prepareSecretKeyEnrollment} = await import(
   `data:text/javascript;base64,${Buffer.from(secretKeySource).toString('base64')}`
 );
 
@@ -224,4 +224,29 @@ test('Master-to-Secret-Key rotation recovers the migrated record without the old
   assert.equal(await decryptRequiredValue(migratedRecord, recovered), 'Synthetic migration record');
   await assert.rejects(decryptRequiredValue(migratedRecord, unwrappedPrevious), /Dato non leggibile/);
   assert.equal(await decryptRequiredValue(oldRecord, unwrappedPrevious), 'Synthetic migration record');
+});
+
+test('unlock selection never falls back to Master for incomplete migrated state', async () => {
+  const uid = 'synthetic-user';
+  const secret = generateSecretKey();
+  const key = Buffer.alloc(32, 7).toString('base64');
+  const envelope = await wrapVaultKeyWithSecretKey(key, secret, uid);
+  const state = {uid, mode: 'secret-key', generation: 2, envelopeGeneration: 2, envelope};
+  let legacyCalls = 0;
+  let stillCurrent = true;
+  const options = {uid, state, readSecretKey: async () => secret,
+    unlockLegacy: async () => {legacyCalls++; return 'legacy';},
+    assertCurrent() {if (!stillCurrent) throw new Error('SESSION_CHANGED');}};
+  assert.equal(await resolveVaultUnlockMaterial(options), key);
+  for (const invalid of [null, {...state, envelope: null}, {...state, envelopeGeneration: 1}, {...state, uid: 'other-user'}]) {
+    await assert.rejects(resolveVaultUnlockMaterial({...options, state: invalid}), /VAULT_UNLOCK_STATE_INVALID/);
+  }
+  await assert.rejects(resolveVaultUnlockMaterial({...options, readSecretKey: async () => {
+    stillCurrent = false;
+    return secret;
+  }}), /SESSION_CHANGED/);
+  assert.equal(legacyCalls, 0);
+  stillCurrent = true;
+  assert.equal(await resolveVaultUnlockMaterial({...options, state: {uid, mode: 'legacy'}}), 'legacy');
+  assert.equal(legacyCalls, 1);
 });
