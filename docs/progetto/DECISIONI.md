@@ -9,6 +9,7 @@ Fonte: decisioni di Diego D1–D5 nella issue #373 (commenti 7273390268 e 727745
 1. **Registrazione (D1):** `registerVaultAuth` richiede login recente (5 minuti) e secondo fattore TOTP nel token; registra solo l'impronta della busta che il client ha appena aperto e rifiuta una seconda chiave diversa (`ALREADY_REGISTERED`).
 2. **Storico (D2):** leggibile solo con `readVaultEnvelopeHistory`, con login recente, secondo fattore e voce nel registro; l'impronta `authHash` non viene mai restituita.
 3. **Modifiche:** sostituzione e ripristino richiedono `vaultAuthKey` (di cui il server conserva solo lo SHA-256) e la generazione attesa; il ripristino richiede la prova anche per la versione scelta.
+   Il motivo `secret-key` resta disabilitato (`SECRET_KEY_MIGRATION_DISABLED`): `rotate()` archivierebbe le buste Master, contro D3 (riesame Codex 7302801987).
 4. **Transizione:** la busta corrente resta copiata in `users/{uid}/settings/security`, così le versioni attuali dell'app continuano ad aprire la Vault fino alle Rules della PR-A2.
 5. **Pubblicazione:** le cinque callable sono escluse dal censimento delle Functions pubblicabili; serviranno uno scope dedicato e un ordine separato.
 

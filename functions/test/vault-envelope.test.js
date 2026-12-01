@@ -231,7 +231,7 @@ test('replaceVaultEnvelope: sposta la corrente nello storico, aggiorna la copia 
     assert.equal(event.context, 'master-change');
     // La vecchia prova non vale più.
     await rejects(replaceVaultEnvelope(request({operationId: opId(21), authKey: authKey(1), envelope: envelope(3), verifier: verifier(3),
-        expectedGeneration: 2, reason: 'secret-key'}), {db, FieldValue, now}), 'permission-denied', 'AUTH_MISMATCH');
+        expectedGeneration: 2, reason: 'kdf-upgrade'}), {db, FieldValue, now}), 'permission-denied', 'AUTH_MISMATCH');
 });
 
 test(`replaceVaultEnvelope: lo storico tiene solo le ultime ${HISTORY_LIMIT} versioni`, async () => {
@@ -250,14 +250,14 @@ test(`replaceVaultEnvelope: lo storico tiene solo le ultime ${HISTORY_LIMIT} ver
 test('readVaultEnvelopeHistory (D2): secondo fattore, login recente, audit; nessuna impronta di prova restituita', async () => {
     const db = await registered();
     await replaceVaultEnvelope(request({operationId: opId(30), authKey: authKey(1), envelope: envelope(2), verifier: verifier(2),
-        expectedGeneration: 1, reason: 'secret-key'}), {db, FieldValue, now});
+        expectedGeneration: 1, reason: 'kdf-upgrade'}), {db, FieldValue, now});
     await rejects(readVaultEnvelopeHistory(request({operationId: opId(31)}, {secondFactor: false}), {db, FieldValue, now}),
         'failed-precondition', 'SECOND_FACTOR_REQUIRED');
     const history = await readVaultEnvelopeHistory(request({operationId: opId(32)}), {db, FieldValue, now});
     assert.equal(history.generation, 2);
     assert.equal(history.entries.length, 1);
     assert.deepEqual(history.entries[0].envelope, envelope(1));
-    assert.equal(history.entries[0].reason, 'secret-key');
+    assert.equal(history.entries[0].reason, 'kdf-upgrade');
     assert.equal(typeof history.entries[0].replacedAt, 'number');
     assert.equal(JSON.stringify(history).includes(authHashOf(authKey(1))), false, 'authHash mai restituito');
     assert.equal(auditOf(db, 32).action, 'vault-envelope-history-read');
@@ -321,4 +321,14 @@ test('createVaultEnvelopeCallables: App Check, regione, codici stabili e nessun 
             error => error.code === 'unavailable' && error.details.reason === 'VAULT_ENVELOPE_UNAVAILABLE' && !error.message.includes('internal'));
         assert.equal(errors.some(line => line.includes('internal detail')), false, 'il messaggio interno non va nei log');
     } finally {console.error = original;}
+});
+
+test('replaceVaultEnvelope (D3): il passaggio alla Secret Key resta disabilitato e non archivia nulla', async () => {
+    const db = await registered();
+    const writes = db.writes;
+    await rejects(replaceVaultEnvelope(request({operationId: opId(70), authKey: authKey(1), envelope: envelope(2), verifier: verifier(2),
+        expectedGeneration: 1, reason: 'secret-key'}), {db, FieldValue, now}), 'failed-precondition', 'SECRET_KEY_MIGRATION_DISABLED');
+    assert.equal(db.writes, writes, 'nessuna scrittura');
+    assert.deepEqual(db.docs.get(envelopePath).envelope, envelope(1));
+    assert.equal([...db.docs.keys()].some(key => key.startsWith(`${envelopePath}/history/`)), false, 'nessuna busta Master archiviata');
 });

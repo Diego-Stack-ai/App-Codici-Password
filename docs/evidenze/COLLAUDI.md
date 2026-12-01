@@ -6,17 +6,18 @@
 
 Base `5e41bd4d`. Solo dati sintetici, Firestore in memoria che impone le letture prima delle scritture nelle transazioni.
 
-- **`functions/test/vault-envelope.test.js`** (in `test:functions-security`, 17/17):
+- **`functions/test/vault-envelope.test.js`** (in `test:functions-security`, 18/18):
   - forma esatta di busta e verificatore; JSON canonico indipendente dall'ordine delle chiavi; `authHash` solo da 32 byte;
   - registrazione: rifiutata senza login recente o senza secondo fattore; impronta della busta diversa → rifiuto con voce nel registro; seconda chiave diversa → `ALREADY_REGISTERED`; ripetizione con lo stesso `operationId` senza nuove scritture;
   - nessun segreto (chiave, impronta, busta) nel registro attività;
   - sostituzione: prova sbagliata, generazione cambiata e account non registrato respinti senza modifiche; storico limitato alle ultime 5 versioni; copia nella posizione precedente aggiornata;
   - storico: solo con secondo fattore, senza `authHash` nella risposta;
   - ripristino: prova richiesta per la corrente e per la versione scelta;
+  - motivo `secret-key` respinto con `SECRET_KEY_MIGRATION_DISABLED`, senza scritture né buste Master archiviate (D3);
   - callable: App Check e regione, codici stabili, nessun dettaglio interno nei log.
 - **Contratti:** le cinque callable passano dall'`onCall` con controllo della revoca (`functions/test/session-revocation.test.js`) e sono escluse dal censimento pubblicabile (`scripts/plan-recovery-canary.mjs`, `tests/recovery-canary-plan.test.mjs`).
-- **Regressione:** `test:functions-security` 595 superati, 10 saltati; `test:release-hardening` 85/85; `test:security` 65/65; `test:docs` 12/12.
-- **Limiti:** nessun collaudo con emulatore delle Functions né client; la prova di recupero del titolare dopo una registrazione falsa (D5) non è ancora progettata e va portata al riesame.
+- **Regressione:** `test:functions-security` 596 superati, 10 saltati; `test:release-hardening` 85/85; `test:security` 65/65; `test:docs` 12/12.
+- **Limiti:** nessun collaudo con emulatore delle Functions né client. Riesame Codex 7302801987: la registrazione non dimostra che `authKey` derivi dalla chiave della busta, quindi D5 blocca l'attivazione finché non esiste un riferimento autenticato e indipendente; prima del client vanno documentate e collaudate busta autorevole, divergenze e scritture dei client precedenti.
 
 <a id="revoca-globale-2026-11-29"></a>
 

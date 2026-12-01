@@ -11,7 +11,11 @@ const {buildAuditEvent} = require('./audit-event-service');
 const HISTORY_LIMIT = 5;
 const SCHEMA_VERSION = 1;
 const AUTH_VERSION = 1;
-const REPLACE_REASONS = Object.freeze(['master-change', 'secret-key', 'kdf-upgrade', 'legacy-reconcile']);
+const REPLACE_REASONS = Object.freeze(['master-change', 'kdf-upgrade', 'legacy-reconcile']);
+// D3: il passaggio alla Secret Key deve rimuovere le buste Master (corrente compresa) solo dopo
+// la verifica di apertura e recupero; `rotate()` invece le archivia. Resta disabilitato finché
+// la migrazione non è pronta (riesame Codex sulla #389, commento 7302801987).
+const DISABLED_REASONS = Object.freeze(['secret-key']);
 const ENVELOPE_KEYS = Object.freeze(['version', 'type', 'kdf', 'iterations', 'cipher', 'salt', 'iv', 'wrappedKey', 'keyOrigin', 'updatedAt']);
 const VERIFIER_KEYS = Object.freeze(['version', 'type', 'kdf', 'iterations', 'cipher', 'salt', 'iv', 'ciphertext', 'createdAt', 'updatedAt']);
 const KEY_ORIGINS = Object.freeze(['random', 'random-with-legacy-fallback']);
@@ -202,6 +206,7 @@ async function replaceVaultEnvelope(request, {db, FieldValue, now = Date.now}) {
     const operationId = operationIdOf(request.data);
     const authHash = authHashOf(request.data?.authKey);
     const {envelope, verifier, expectedGeneration, reason} = request.data || {};
+    if (DISABLED_REASONS.includes(reason)) fail('failed-precondition', 'SECRET_KEY_MIGRATION_DISABLED');
     if (!validEnvelope(envelope) || !validVerifier(verifier) || !positiveInteger(expectedGeneration) || !REPLACE_REASONS.includes(reason))
         fail('invalid-argument', 'SCHEMA_INVALID');
     const nextAuthHash = request.data?.newAuthKey === undefined ? authHash : authHashOf(request.data.newAuthKey);
@@ -288,7 +293,7 @@ function createVaultEnvelopeCallables({onCall, HttpsError, getFirestore, FieldVa
 }
 
 module.exports = {
-    HISTORY_LIMIT, REPLACE_REASONS, VaultEnvelopeError,
+    HISTORY_LIMIT, REPLACE_REASONS, DISABLED_REASONS, VaultEnvelopeError,
     validEnvelope, validVerifier, canonicalJson, envelopeDigest, authHashOf, sameHash,
     registerVaultAuth, initializeVaultEnvelope, replaceVaultEnvelope, readVaultEnvelopeHistory, restoreVaultEnvelope,
     createVaultEnvelopeCallables
