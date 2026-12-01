@@ -150,7 +150,7 @@ const secretKeySource = await readFile(
   new URL('../Frontend/public/assets/js/modules/core/vault-secret-key.js', import.meta.url),
   'utf8',
 );
-const {unlockVaultFromServer, resolveVaultUnlockMaterial, deriveVaultAuthKey, generateSecretKey, formatSecretKey, normalizeSecretKey, wrapVaultKeyWithSecretKey, unwrapVaultKeyWithSecretKey, prepareSecretKeyEnrollment} = await import(
+const {unlockVaultForManager, unlockVaultFromServer, resolveVaultUnlockMaterial, deriveVaultAuthKey, generateSecretKey, formatSecretKey, normalizeSecretKey, wrapVaultKeyWithSecretKey, unwrapVaultKeyWithSecretKey, prepareSecretKeyEnrollment} = await import(
   `data:text/javascript;base64,${Buffer.from(secretKeySource).toString('base64')}`
 );
 
@@ -278,4 +278,28 @@ test('server unlock stops before either prompt if the session changes during the
       if (!current) throw new Error('SESSION_CHANGED');
     }
   }), /SESSION_CHANGED/);
+});
+
+test('the manager accepts recovered key material only for an active Secret Key session', async () => {
+  const uid = 'synthetic-manager-user';
+  const secret = generateSecretKey();
+  const key = Buffer.alloc(32, 6).toString('base64');
+  const envelope = await wrapVaultKeyWithSecretKey(key, secret, uid);
+  const state = {uid, mode: 'secret-key', generation: 2, envelopeGeneration: 2, envelope};
+  let current = true;
+  let accepted = 0;
+  const callbacks = {
+    uid,
+    options: {readUnlockState: async () => state},
+    assertCurrent() {if (!current) throw new Error('SESSION_CHANGED');},
+    showInputModal: async () => formatSecretKey(secret),
+    accept(material) {accepted++; return material;},
+    unlockLegacy: () => assert.fail('Secret Key unlock entered the legacy path'),
+  };
+  assert.equal(await unlockVaultForManager(callbacks), key);
+  await assert.rejects(unlockVaultForManager({...callbacks, showInputModal: async () => {
+    current = false;
+    return secret;
+  }}), /SESSION_CHANGED/);
+  assert.equal(accepted, 1);
 });
