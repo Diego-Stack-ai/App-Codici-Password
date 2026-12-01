@@ -138,7 +138,7 @@ const secretKeySource = await readFile(
   new URL('../Frontend/public/assets/js/modules/core/vault-secret-key.js', import.meta.url),
   'utf8',
 );
-const {resolveVaultUnlockMaterial, deriveVaultAuthKey, generateSecretKey, formatSecretKey, normalizeSecretKey, wrapVaultKeyWithSecretKey, unwrapVaultKeyWithSecretKey, prepareSecretKeyEnrollment} = await import(
+const {unlockVaultFromServer, resolveVaultUnlockMaterial, deriveVaultAuthKey, generateSecretKey, formatSecretKey, normalizeSecretKey, wrapVaultKeyWithSecretKey, unwrapVaultKeyWithSecretKey, prepareSecretKeyEnrollment} = await import(
   `data:text/javascript;base64,${Buffer.from(secretKeySource).toString('base64')}`
 );
 
@@ -249,4 +249,21 @@ test('unlock selection never falls back to Master for incomplete migrated state'
   stillCurrent = true;
   assert.equal(await resolveVaultUnlockMaterial({...options, state: {uid, mode: 'legacy'}}), 'legacy');
   assert.equal(legacyCalls, 1);
+});
+
+test('server unlock stops before either prompt if the session changes during the read', async () => {
+  const uid = 'synthetic-user';
+  let current = true;
+  await assert.rejects(unlockVaultFromServer({
+    uid,
+    async readUnlockState() {
+      current = false;
+      return {uid, mode: 'legacy'};
+    },
+    readSecretKey: async () => assert.fail('Secret Key prompt after session change'),
+    unlockLegacy: async () => assert.fail('Master prompt after session change'),
+    assertCurrent() {
+      if (!current) throw new Error('SESSION_CHANGED');
+    }
+  }), /SESSION_CHANGED/);
 });
