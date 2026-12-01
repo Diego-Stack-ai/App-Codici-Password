@@ -15,7 +15,7 @@ export function generateSecretKey() {
 export function normalizeSecretKey(value) {
     if (typeof value !== 'string' || value.length > 128) throw new TypeError('SECRET_KEY_INVALID');
     const key = value.replace(/[ -]/g, '');
-    if (!/^[A-Z2-7]{32}$/.test(key)) throw new TypeError('SECRET_KEY_INVALID');
+    if (key.length !== KEY_LENGTH || /[^A-Z2-7]/.test(key)) throw new TypeError('SECRET_KEY_INVALID');
     return key;
 }
 
