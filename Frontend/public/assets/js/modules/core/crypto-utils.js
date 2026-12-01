@@ -57,6 +57,32 @@ function encryptionKeyCandidates(keyMaterial) {
         throw new Error('VAULT_KEYRING_INVALID');
     }
 }
+// Derive the server proof from the primary Vault key, including for legacy keyrings.
+export async function deriveVaultAuthKey(keyMaterial, uid) {
+    if (typeof uid !== 'string' || !uid || typeof keyMaterial !== 'string') {
+        throw new Error('VAULT_AUTH_CONTEXT_INVALID');
+    }
+    const primary = canonicalBase64ToBuffer(encryptionKeyCandidates(keyMaterial)[0]);
+    try {
+        if (primary.length !== 32) throw new Error('VAULT_PRIMARY_KEY_INVALID');
+        const material = await crypto.subtle.importKey('raw', primary, 'HKDF', false, ['deriveBits']);
+        const encoder = new TextEncoder();
+        const bits = new Uint8Array(await crypto.subtle.deriveBits({
+            name: 'HKDF',
+            hash: 'SHA-256',
+            salt: encoder.encode(uid),
+            info: encoder.encode('CodiciPassword:vault-auth:v1')
+        }, material, 256));
+        try {
+            return bufferToBase64(bits).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '');
+        } finally {
+            bits.fill(0);
+        }
+    } finally {
+        primary.fill(0);
+    }
+}
+
 async function importPasswordMaterial(password) {
     const encoded = new TextEncoder().encode(String(password).normalize('NFC').trim());
     try { return await crypto.subtle.importKey('raw', encoded, 'PBKDF2', false, ['deriveKey']); }
