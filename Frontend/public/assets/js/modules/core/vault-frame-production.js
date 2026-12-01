@@ -1,6 +1,6 @@
 import {emitFrameDiagnostic} from '../../frame-navigation.js';
 import {createProductionFrameAdmission} from './vault-frame-admission.js';
-import {doc, onSnapshot} from '/assets/js/vendor/firebase-runtime.js';
+import {doc, httpsCallable, onSnapshot} from '/assets/js/vendor/firebase-runtime.js';
 import {APP_VERSION} from '../../app-env.js';
 import {auth, db} from '../../firebase-config.js?v=1.2.301';
 import {authSessionFence} from '../../auth-session-fence.js';
@@ -10,7 +10,10 @@ import {installFramePushNavigation} from './vault-frame-push.mjs';
 
 
 let mounted = null, mountGeneration = 0;
-export async function startVaultFrame({user, securityManager, fenceTicket, readUnlockState}) {
+export async function startVaultFrame({user, securityManager, fenceTicket, unlockFunctions}) {
+  const readUnlockState = unlockFunctions
+    ? async () => (await httpsCallable(unlockFunctions, 'readVaultUnlockState')()).data
+    : undefined;
   mounted?.dispose();
   const generation = ++mountGeneration;
   mounted = null;
