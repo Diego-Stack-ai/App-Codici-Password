@@ -53,7 +53,7 @@ export function privateFrameUrl(value, origin, nested = false) {
       if (['linkShared', 'accountSource', 'firstConfiguration', 'afterWrite', 'm6refresh', 'serverRefresh'].includes(key) && value !== '1') return null;
       const enums = {
         type: ['standard', 'shared', 'memo', 'shared_memo'],
-        profileTab: ['overview', 'personal', 'contacts', 'addresses', 'documents', 'digital-card', ...(match[1] === 'dati_azienda' ? ['pdf-summary'] : [])],
+        profileTab: ['overview', 'personal', 'contacts', 'addresses', 'documents', 'digital-card', 'pdf-summary'],
         filter: ['urgenti', 'in_scadenza', 'archiviate'], source: ['deadlineConfig', 'deadlineConfigDocuments', 'generalConfig'],
         domain: ['personal', 'vehicles', 'home', 'health', 'sport', 'contracts', 'user-company', 'company'],
         companyKind: ['external', 'company']

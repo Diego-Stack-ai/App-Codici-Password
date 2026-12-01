@@ -1,5 +1,15 @@
 # Decisioni
 
+<a id="profilo-scheda-pdf-2026-11-30"></a>
+
+## 30/11/2026 — Profilo: Scheda PDF separata dalla Tessera, come quella aziendale
+
+Fonte: Diego, chat del 30/11/2026 («uguale all'azienda»).
+- **Linguetta propria:** «Scheda PDF», accanto a «Tessera digitale», con lo stesso schema della scheda aziendale: titolo, descrizione, «Dati da includere», Prepara, Scarica e Condividi nello stile delle azioni aziendali, anteprima dei dati inclusi e stato.
+- **Selezione indipendente dalla Tessera:** sette gruppi. Partono scelti nome e nascita, telefoni, email, indirizzi e campi personalizzati; codice fiscale e foto (che richiede internet) restano esclusi finché l'utente non li spunta. Restano sempre fuori campi cifrati, segreti, password, PIN e allegati.
+- **Ciclo di vita come l'azienda:** cambiare la selezione o la linguetta cancella il PDF preparato. Restano invariati il blocco della Vault, il logout, la regola «solo Condividi» sul telefono e il ripiego su Scarica se la condivisione fallisce.
+- **Cornice della Vault:** `profileTab=pdf-summary` ammesso anche per `profilo_privato`, come già per `dati_azienda`.
+
 <a id="busta-vault-a1-2026-12-01"></a>
 
 ## 01/12/2026 — Secret Key, PR-A1: forma della busta lato server

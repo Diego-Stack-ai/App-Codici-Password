@@ -64,26 +64,27 @@ test('the preview site holds only the panel, its real dependencies and synthetic
     }
 });
 
-test('on an emulated iPhone the default selection downloads a PDF with photo and selected fields only', async () => {
+test('on an emulated iPhone the default selection downloads a PDF without photo, fiscal code or secrets', async () => {
     const {context, page, errors} = await open();
     try {
         const {name, text, pdf} = await download(page);
-        assert.equal(name, 'tessera-digitale.pdf'); assert.equal(images(pdf), 1);
-        for (const value of ['Mario Rossi', 'RSSMRA80B01G224X', '+39 333 000 0001', 'mario@example.invalid', 'CLUB-42']) assert.ok(text.includes(value), value);
-        for (const value of ['SEGRETO-PIN', 'SEGRETO-CIFRATO', '+39 333 000 0002', 'esclusa@example.invalid', '01/02/1980', 'Via Roma']) assert.ok(!text.includes(value), value);
+        assert.equal(name, 'tessera-digitale.pdf'); assert.equal(images(pdf), 0);
+        for (const value of ['Mario Rossi', '01/02/1980', '+39 333 000 0001', '+39 333 000 0002', 'mario@example.invalid', 'Via Roma 1, 35100 Padova', 'CLUB-42']) assert.ok(text.includes(value), value);
+        for (const value of ['SEGRETO-PIN', 'SEGRETO-CIFRATO', 'RSSMRA80B01G224X']) assert.ok(!text.includes(value), value);
+        assert.equal(await page.locator('[data-digital-card-pdf] legend').textContent(), 'Dati da includere');
         assert.deepEqual(errors, []);
     } finally {await context.close();}
 });
 
-test('changing the selection remounts the panel and the PDF follows it, without photo', async () => {
+test('the panel choices drive the PDF: photo and fiscal code added, phones and custom fields removed', async () => {
     const {context, page, errors} = await open();
     try {
-        for (const name of ['photo', 'cf', 'phone', 'custom']) await page.locator(`input[name=${name}]`).uncheck();
-        await page.locator('input[name=address]').check();
+        for (const group of ['photo', 'fiscal']) await page.locator(`[data-pdf-group=${group}]`).check();
+        for (const group of ['phones', 'custom']) await page.locator(`[data-pdf-group=${group}]`).uncheck();
         const {text, pdf} = await download(page);
-        assert.equal(images(pdf), 0);
-        assert.ok(text.includes('Via Roma 1, 35100 Padova')); assert.ok(text.includes('mario@example.invalid'));
-        for (const value of ['RSSMRA80B01G224X', '+39 333 000 0001', 'CLUB-42']) assert.ok(!text.includes(value), value);
+        assert.equal(images(pdf), 1);
+        assert.ok(text.includes('RSSMRA80B01G224X')); assert.ok(text.includes('mario@example.invalid'));
+        for (const value of ['+39 333 000 0001', 'CLUB-42', 'SEGRETO-PIN']) assert.ok(!text.includes(value), value);
         assert.equal(await page.locator('[data-digital-card-pdf]').count(), 1);
         assert.deepEqual(errors, []);
     } finally {await context.close();}
@@ -92,7 +93,7 @@ test('changing the selection remounts the panel and the PDF follows it, without 
 test('an empty selection is refused with the localized message', async () => {
     const {context, page} = await open();
     try {
-        for (const name of ['nome', 'cf', 'phone', 'email', 'custom']) await page.locator(`input[name=${name}]`).uncheck();
+        for (const group of ['personal', 'phones', 'emails', 'addresses', 'custom']) await page.locator(`[data-pdf-group=${group}]`).uncheck();
         await page.getByRole('button', {name: 'Prepara PDF'}).click();
         await page.getByText('Seleziona almeno un dato della tessera per creare il PDF.').waitFor();
         assert.equal(await page.getByRole('button', {name: 'Scarica PDF'}).isDisabled(), true);

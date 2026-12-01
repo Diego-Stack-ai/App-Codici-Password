@@ -233,7 +233,7 @@ function fieldCard(field) {
 function renderWidgets() {
     document.querySelectorAll('.profile-widget-zone').forEach(zone => zone.remove());
     const activeTab = document.querySelector('[data-profile-tab-target].is-active')?.dataset.profileTabTarget || 'overview';
-    PROFILE_TABS.filter(tab => !['overview', 'digital-card'].includes(tab)).forEach(tab => {
+    PROFILE_TABS.filter(tab => !['overview', 'digital-card', 'pdf-summary'].includes(tab)).forEach(tab => {
         const panels = [...document.querySelectorAll(`[data-profile-tab="${tab}"]`)];
         const anchor = panels.at(-1);
         if (!anchor) return;

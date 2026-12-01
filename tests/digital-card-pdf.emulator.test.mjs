@@ -128,7 +128,7 @@ async function openCard(device) {
     await page.fill('#email', EMAIL); await page.fill('#password', LOGIN_PASSWORD);
     await page.click('#login-submit-btn');
     await page.waitForURL(/home_page\.html|app\.html/, {timeout: 60000});
-    await page.goto(`${origin}/profilo_privato.html?profileTab=digital-card`);
+    await page.goto(`${origin}/profilo_privato.html?profileTab=pdf-summary`);
     await page.waitForURL(/app\.html\?route=/, {timeout: 60000});
     const input = page.locator('#protocol-input-modal input');
     await input.waitFor({state: 'visible', timeout: 60000});
@@ -152,8 +152,8 @@ for (const device of ['desktop', 'iphone']) {
     test(`#381 ${device}: nella cornice Prepara produce il PDF, il blocco scarta il documento`, {timeout: 600000}, async () => {
         const {context, page, child, errors} = await openCard(device);
         try {
-            // La Tessera può essere ridisegnata una volta al termine del caricamento dei widget:
-            // si ripete il tocco finché il pannello attuale reagisce.
+            // Scheda PDF nella sua linguetta, come quella aziendale: si ripete il tocco finché il
+            // pannello montato reagisce (il caricamento dei dati può rimontarlo una volta).
             for (let i = 0; i < 10; i++) {
                 const prepare = child.getByRole('button', {name: 'Prepara PDF'});
                 if (device === 'iphone') await prepare.tap(); else await prepare.click();
@@ -162,10 +162,11 @@ for (const device of ['desktop', 'iphone']) {
             }
             await waitStatus(child, /^PDF pronto/);
             assert.equal(await child.locator('[data-digital-card-pdf]').count(), 1);
-            // Ridisegno della Tessera con gli stessi dati (cambio di linguetta, come il caricamento
-            // dei widget): il PDF preparato resta, il riquadro non viene sostituito.
-            await child.locator('[data-profile-tab-target="addresses"]').click();
-            await child.locator('[data-profile-tab-target="digital-card"]').click();
+            // Il ridisegno della Tessera non tocca la Scheda PDF, che sta nella sua linguetta: il PDF
+            // preparato resta finché si rimane qui.
+            assert.equal(await child.locator('#profile-digital-card [data-digital-card-pdf]').count(), 0, 'PDF fuori dalla Tessera');
+            assert.equal(await child.locator('#profile-pdf-summary [data-digital-card-pdf].company-pdf-card').count(), 1);
+            assert.ok(await child.locator('[data-profile-pdf-preview] dd').count() > 0, 'anteprima dei dati inclusi');
             await child.waitForTimeout(500);
             assert.match(await statusOf(child), /^PDF pronto/);
             assert.equal(await child.getByRole('button', {name: 'Scarica PDF'}).isDisabled(), false);
@@ -180,6 +181,13 @@ for (const device of ['desktop', 'iphone']) {
             await confirm.waitFor({state: 'visible', timeout: 60000});
             const [download] = await Promise.all([page.waitForEvent('download'), confirm.click()]);
             assert.equal(download.suggestedFilename(), 'tessera-digitale.pdf');
+            // Cambio di linguetta, come nella scheda aziendale: il pannello e il PDF preparato spariscono;
+            // tornando, la Scheda PDF riparte da zero.
+            await child.locator('[data-profile-tab-target="digital-card"]').click();
+            assert.equal(await child.locator('[data-digital-card-pdf]').count(), 0);
+            await child.locator('[data-profile-tab-target="pdf-summary"]').click();
+            await child.locator('[data-digital-card-pdf] button').first().waitFor({state: 'visible', timeout: 30000});
+            assert.equal(await child.getByRole('button', {name: 'Scarica PDF'}).isDisabled(), true);
             assert.deepEqual(errors, []);
             // Blocco reale nel documento figlio: la cornice scarta l'intero documento del profilo,
             // quindi anche il riquadro e i byte del PDF; il contenitore torna a chiedere lo sblocco.

@@ -1,5 +1,13 @@
 # Incarico corrente
 
+<a id="profilo-scheda-pdf-2026-11-30"></a>
+
+## Profilo — Scheda PDF come quella aziendale, solo preparazione
+
+Richiesta di Diego in chat del 30/11/2026: nel Profilo utente la Tessera digitale e la Scheda PDF devono essere separate e ordinate come nella pagina Dati azienda. Scelta di Diego: «uguale all'azienda», con linguetta propria, «Dati da includere», anteprima e pulsanti nello stile aziendale. Claude Code è l'unico scrittore; Codex rivede. Base `master` `2344e536` (1.2.301).
+
+Autorizzati: ramo `claude/`, commit, push e PR in bozza. Esclusi: merge, versione, deploy e dati reali. [Decisione](DECISIONI.md#profilo-scheda-pdf-2026-11-30), [esiti](../evidenze/COLLAUDI.md#profilo-scheda-pdf-2026-11-30).
+
 <a id="busta-vault-a1-2026-12-01"></a>
 
 ## Secret Key, PR-A1 — busta della Vault lato server, solo preparazione

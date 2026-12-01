@@ -147,7 +147,7 @@ export async function verifyDynamicState(page,item,state,context,{omitTrigger=fa
   if(item.id==='UI275-09'){
     add('one selected tab after actual click/key',await page.locator('.profile-tab.is-active').count()===1);
     if(state!=='keyboard')add('actual click selected personal tab',await page.locator('[data-profile-tab-target="personal"]').getAttribute('aria-selected')==='true');
-    if(state==='keyboard')add('End key activates digital card',await page.locator('[data-profile-tab-target="digital-card"]').getAttribute('aria-selected')==='true');
+    if(state==='keyboard')add('End key activates the last tab (PDF summary)',await page.locator('[data-profile-tab-target="pdf-summary"]').getAttribute('aria-selected')==='true');
     if(state==='scrolled')add('tab strip actually scrolls',await page.evaluate(()=>document.querySelector('.profile-tabs').scrollLeft>0));
   }
   if(item.id==='UI275-03'&&state==='disabled')add('real attachment limit disables upload',await page.evaluate(()=>[...document.querySelectorAll('.profile-document-attachments-dialog .attachment-source-picker-grid button')].every(b=>b.disabled)));

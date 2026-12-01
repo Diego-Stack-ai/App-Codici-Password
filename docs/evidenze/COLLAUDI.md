@@ -1,5 +1,39 @@
 # Collaudi
 
+<a id="profilo-scheda-pdf-2026-11-30"></a>
+
+## 30/11/2026 — Profilo: Scheda PDF nella sua linguetta
+
+Base `master` `2344e536`. Solo dati sintetici.
+
+- **Modello** (`tests/digital-card-pdf.test.mjs`): `buildProfilePdfModel` con gruppi propri.
+  - Valori predefiniti: codice fiscale e foto esclusi.
+  - Esclusi campi cifrati, segreti, password e con `valueEnc`.
+  - Le sezioni dell'anteprima coincidono con le righe del PDF.
+  - Senza dati: `CARD_PDF_EMPTY`.
+  - Il modello passato al generatore resta `{title, photo, rows}`.
+- **Pannello** (`tests/digital-card-pdf.browser.test.mjs`, 17/17): layout aziendale (`company-pdf-card`, legenda «Dati da includere», tre `company-profile-action`). Inoltre:
+  - le caselle partono come deciso;
+  - cambiare la selezione azzera PDF e anteprima;
+  - il nuovo PDF segue la scelta;
+  - selezione vuota rifiutata;
+  - restano verdi i casi della #382: solo Condividi sul telefono, ripiego su Scarica, annullamento.
+  - il ripiego su Scarica vale per il singolo PDF (riesame Codex 7305984224 nella #381): condivisione fallita → Scarica ricompare; cambio di selezione → ripiego azzerato; nuovo PDF condivisibile → solo Condividi. Il test fallisce sul codice precedente.
+- **Cornice reale** (`test:digital-card-pdf-emulators`, desktop e iPhone emulato):
+  - `?profileTab=pdf-summary` apre la linguetta nella cornice;
+  - il PDF non sta più nella Tessera;
+  - anteprima presente;
+  - Scarica passa dalla conferma sensibile;
+  - cambiando linguetta il pannello sparisce e al ritorno riparte da zero;
+  - il blocco scarta il documento.
+- **Anteprima di collaudo** (`scripts/build-card-pdf-preview.mjs`, `tests/card-pdf-preview.browser.test.mjs`): ora usa le caselle del pannello.
+- **Banco visivo:** `scripts/dynamic-visual-map.mjs` verifica che il tasto Fine attivi l'ultima linguetta, ora «Scheda PDF»; `ui-dynamic-themes` 8/8.
+- **Traduzioni:** 12 chiavi nuove nelle 8 lingue; la soglia del catalogo Profilo passa da 87 a 99.
+- **Verdi in locale:** `test:company-pdf`, `test:profile`, `test:security`, `test:static-references`, `test:performance-budget`, `test:offline`, `test:navigation`, `test:ui-topology`, `test:ui-translations`, `test:i18n`, `test:js-syntax`, `test:css`, `test:page-shells`, `test:html-purity`, `test:lightweight`, fondamenti UI 95/95.
+- **Test instabile:** in `test:vault-contract` un'esecuzione ha avuto un fallimento della famiglia `vault-frame-back` (Indietro dall'Account aziendale, errore asincrono del figlio), la stessa vista sulla #384. Il file isolato è verde (124/124).
+
+**Limiti.** Prova su Safari iPhone reale non fatta. Il PDF porta ancora l'intestazione «Tessera digitale»: il generatore richiede quel titolo e non è stato cambiato.
+
 <a id="busta-vault-a1-2026-12-01"></a>
 
 ## 01/12/2026 — Secret Key, PR-A1: busta della Vault lato server

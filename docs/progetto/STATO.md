@@ -2,11 +2,17 @@
 
 <a id="stato-corrente"></a>
 
+<a id="profilo-scheda-pdf-2026-11-30"></a>
+
+## Profilo — Scheda PDF come quella aziendale, PR in bozza
+
+Nel Profilo la Scheda PDF lascia la Tessera digitale e ha una linguetta sua, ordinata come quella di Dati azienda, con scelta dei dati indipendente dalla Tessera ([decisione](DECISIONI.md#profilo-scheda-pdf-2026-11-30)). Collaudo sintetico in Chromium, anche con iPhone emulato e nella cornice della Vault ([esiti](../evidenze/COLLAUDI.md#profilo-scheda-pdf-2026-11-30)). Non distribuita: serve una versione nuova; la prova su Safari iPhone reale resta da fare.
+
 <a id="busta-vault-a1-2026-12-01"></a>
 
-## Secret Key, PR-A1 — busta della Vault lato server in PR in bozza
+## Secret Key, PR-A1 — busta della Vault lato server in master, non pubblicata
 
-Sei callable della busta con prova di possesso e recupero del titolare (D5, opzione C), non pubblicate e non chiamate dall'app. Mancano client, transizione con i client precedenti e Rules della nuova busta. [Evidenze](../evidenze/COLLAUDI.md#busta-vault-a1-2026-12-01).
+Unita con la PR #389 dopo il riesame Codex favorevole su `f0d95fb1`, limitato alla preparazione server inerte. Sei callable della busta con prova di possesso e recupero del titolare (D5, opzione C), escluse da ogni pubblicazione e non chiamate dall'app. Mancano client, transizione con i client precedenti e Rules della nuova busta. [Evidenze](../evidenze/COLLAUDI.md#busta-vault-a1-2026-12-01).
 
 <a id="revoca-funzione-2026-11-30"></a>
 
