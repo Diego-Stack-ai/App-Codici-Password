@@ -435,6 +435,7 @@ function createVaultEnvelopeCallables({onCall, HttpsError, getFirestore, FieldVa
 }
 
 module.exports = {
+    readVaultUnlockState,
     HISTORY_LIMIT, REPLACE_REASONS, DISABLED_REASONS, VaultEnvelopeError,
     validEnvelope, validVerifier, canonicalJson, envelopeDigest, authHashOf, sameHash,
     registerVaultAuth, initializeVaultEnvelope, replaceVaultEnvelope, readVaultEnvelopeHistory, restoreVaultEnvelope,
