@@ -1,4 +1,6 @@
 'use strict';
+
+const {createRevocationAwareOnCall} = require('../session-revocation');
 // PR-A1 (issue #373), D5 opzione C: registrazione falsa e recupero del titolare su Firestore
 // emulato, con transazioni reali dell'Admin SDK e buste create e aperte dalle stesse funzioni
 // crittografiche dell'app (crypto-utils.js). Solo dati e password sintetici.
@@ -99,6 +101,7 @@ test('registration reference is checked in a real Firestore transaction',
         const uid = `synthetic-${crypto.randomUUID()}`;
         const legacyRef = db.doc(`users/${uid}/settings/security`);
         const reference = db.doc(`vaultRegistrationReferences/${uid}`);
+        const revocation = db.doc(`sessionRevocations/${uid}`);
         const current = db.doc(`vaultEnvelopes/${uid}`);
         class HttpsError extends Error {
             constructor(code, message, details) {super(message); this.code = code; this.details = details;}
@@ -112,7 +115,8 @@ test('registration reference is checked in a real Firestore transaction',
             const digest = envelopeDigest(envelope);
             await legacyRef.set({vaultKeyEnvelope: envelope, verifier});
             const callables = createVaultEnvelopeCallables({
-                onCall: (_options, handler) => handler, HttpsError, getFirestore: () => db, FieldValue
+                onCall: createRevocationAwareOnCall({baseOnCall: (_options, handler) => handler,
+                    HttpsError, getFirestore: () => db}), HttpsError, getFirestore: () => db, FieldValue
             });
             const callable = callables.registerVaultAuth;
             const request = () => ({
@@ -164,9 +168,23 @@ test('registration reference is checked in a real Firestore transaction',
                 options: {readUnlockState: () => callables.readVaultUnlockState({data: {}})},
                 showInputModal: () => assert.fail('Unauthenticated request opened the Secret Key prompt'),
             }), {code: 'unauthenticated', message: 'AUTH_REQUIRED'});
-            assert.equal(accepted, 1);
+            const oldRequest = request();
+            const validAfterSeconds = oldRequest.auth.token.auth_time + 2;
+            await revocation.set({schemaVersion: 1, validAfterSeconds});
+            await assert.rejects(unlockVaultForManager({
+                ...unlock,
+                options: {readUnlockState: () => callables.readVaultUnlockState(oldRequest)},
+                showInputModal: () => assert.fail('Revoked request opened the Secret Key prompt'),
+            }), {code: 'unauthenticated', details: {reason: 'session-revoked'}});
+            const newRequest = request();
+            newRequest.auth.token.auth_time = validAfterSeconds;
+            assert.equal(await unlockVaultForManager({
+                ...unlock,
+                options: {readUnlockState: () => callables.readVaultUnlockState(newRequest)},
+            }), nextKey);
+            assert.equal(accepted, 2);
         } finally {
-            await Promise.all([db.recursiveDelete(current), legacyRef.delete(), reference.delete(),
+            await Promise.all([db.recursiveDelete(current), legacyRef.delete(), reference.delete(), revocation.delete(),
                 db.recursiveDelete(db.doc(`users/${uid}`))]);
             await deleteApp(app);
         }
