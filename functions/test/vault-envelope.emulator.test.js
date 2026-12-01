@@ -93,7 +93,7 @@ test('registration reference is checked in a real Firestore transaction',
     {skip: !allowed, timeout: 60000}, async () => {
         const {generateVaultKey, wrapVaultKey, createVaultVerifier} = await import(CRYPTO_UTILS);
         const source = fs.readFileSync(path.resolve(path.dirname(require.resolve('../vault-envelope')), '../Frontend/public/assets/js/modules/core/vault-secret-key.js'), 'utf8');
-        const {deriveVaultAuthKey} = await import(`data:text/javascript,${encodeURIComponent(source)}`);
+        const {deriveVaultAuthKey, generateSecretKey, wrapVaultKeyWithSecretKey, resolveVaultUnlockMaterial} = await import(`data:text/javascript,${encodeURIComponent(source)}`);
         const app = initializeApp({projectId: 'demo-vault-envelope'}, `vault-reference-${crypto.randomUUID()}`);
         const db = getFirestore(app);
         const uid = `synthetic-${crypto.randomUUID()}`;
@@ -111,9 +111,10 @@ test('registration reference is checked in a real Firestore transaction',
             const authKey = await deriveVaultAuthKey(key, uid);
             const digest = envelopeDigest(envelope);
             await legacyRef.set({vaultKeyEnvelope: envelope, verifier});
-            const callable = createVaultEnvelopeCallables({
+            const callables = createVaultEnvelopeCallables({
                 onCall: (_options, handler) => handler, HttpsError, getFirestore: () => db, FieldValue
-            }).registerVaultAuth;
+            });
+            const callable = callables.registerVaultAuth;
             const request = () => ({
                 auth: {uid, token: {auth_time: Math.floor(Date.now() / 1000), firebase: {sign_in_second_factor: 'totp'}}},
                 data: {operationId: opId(), authKey, envelopeDigest: digest}
@@ -131,6 +132,20 @@ test('registration reference is checked in a real Firestore transaction',
             assert.deepEqual(outcomes.map(result => result.alreadyRegistered).sort(), [false, true]);
             assert.equal((await current.get()).data().generation, 1);
             assert.deepEqual((await current.collection('anchor').doc('owner').get()).data().envelope, envelope);
+
+            // Stage only a synthetic migrated state. This test does not implement migration writes.
+            const secretKey = generateSecretKey();
+            const nextKey = generateVaultKey();
+            const nextEnvelope = await wrapVaultKeyWithSecretKey(nextKey, secretKey, uid);
+            await current.update({unlockMode: 'secret-key', generation: 2,
+                secretKeyEnvelopeGeneration: 1, secretKeyEnvelope: nextEnvelope});
+            await assert.rejects(callables.readVaultUnlockState(request()), {code: 'failed-precondition', message: 'VAULT_UNLOCK_STATE_INVALID'});
+            await current.update({secretKeyEnvelopeGeneration: 2});
+            const state = await callables.readVaultUnlockState(request());
+            assert.equal(await resolveVaultUnlockMaterial({
+                uid, state, assertCurrent() {}, readSecretKey: async () => secretKey,
+                unlockLegacy: async () => {throw new Error('Legacy unlock must not be used');}
+            }), nextKey);
         } finally {
             await Promise.all([db.recursiveDelete(current), legacyRef.delete(), reference.delete(),
                 db.recursiveDelete(db.doc(`users/${uid}`))]);
