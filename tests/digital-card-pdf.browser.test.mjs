@@ -288,3 +288,48 @@ test('logout, account change and leaving the page remove the panel and the prepa
 });
 
 test('the collaudo made no external requests', () => {assert.deepEqual(externalRequests, []);});
+
+test('Vault recovery kit downloads locally and confirms from the saved copy', async () => {
+    const {context, tab, errors} = await open({phone: true});
+    const dir = await mkdtemp(path.join(tmpdir(), 'vault-kit-browser-'));
+    try {
+        await tab.setContent(`<dialog aria-label="Vault recovery kit">
+            <p data-secret-key-kit></p>
+            <button type="button" data-secret-key-download data-error-message="PDF unavailable">Download</button>
+            <p role="status" data-secret-key-pdf-status></p>
+            <button type="button" data-secret-key-continue>Continue</button>
+            <button type="button" data-secret-key-cancel>Cancel</button>
+            <form><label>Secret Key <input type="password"></label>
+                <button type="button" data-secret-key-show aria-pressed="false">Show</button>
+                <button type="submit">Confirm</button>
+            </form>
+        </dialog>`);
+        await tab.evaluate(async () => {
+            const {enrollWithSecretKeyKit} = await import('/assets/js/modules/core/vault-secret-key-kit-dialog.js');
+            const vaultKey = btoa(String.fromCharCode(...new Uint8Array(32).fill(7)));
+            window.kitResult = enrollWithSecretKeyKit({vaultKey, uid: 'synthetic-user', dialog: document.querySelector('dialog')});
+        });
+        const [download] = await Promise.all([
+            tab.waitForEvent('download'),
+            tab.getByRole('button', {name: 'Download'}).click()
+        ]);
+        assert.equal(download.suggestedFilename(), 'kit-recupero-vault.pdf');
+        const file = path.join(dir, 'kit.pdf');
+        await download.saveAs(file);
+        const pdfText = await extractPdfText(await readFile(file));
+        const groupedKey = pdfText.match(/[A-Z2-7]{4}(?:-[A-Z2-7]{4}){7}/)?.[0];
+        assert.ok(groupedKey, 'downloaded kit contains a formatted synthetic key');
+
+        await tab.getByRole('button', {name: 'Continue'}).click();
+        assert.equal(await tab.locator('[data-secret-key-kit]').textContent(), '');
+        assert.equal(await tab.locator('[data-secret-key-download]').isVisible(), false);
+        await tab.getByLabel('Secret Key', {exact: true}).fill(groupedKey);
+        await tab.getByRole('button', {name: 'Confirm'}).click();
+        assert.equal(await tab.evaluate(async () => (await window.kitResult)?.type), 'vault-secret-key-envelope');
+        assert.equal(await tab.locator('dialog input').inputValue(), '');
+        assert.deepEqual(errors, []);
+    } finally {
+        await context.close();
+        await rm(dir, {recursive: true, force: true});
+    }
+});
