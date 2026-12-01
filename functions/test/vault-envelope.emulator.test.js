@@ -181,6 +181,8 @@ test('registration reference is checked in a real Firestore transaction',
             assert.equal((await ownerAnchor.get()).exists, false);
             assert.equal((await legacyRef.get()).exists, false);
             assert.equal((await current.get()).data().envelope, undefined);
+            await assert.rejects(callables.readVaultEnvelopeHistory(request()),
+                {code: 'failed-precondition', message: 'VAULT_LEGACY_HISTORY_DISABLED'});
             const migratedCiphertext = (await record.get()).data().ciphertext;
             assert.equal(await decryptRequiredValue(migratedCiphertext, nextKey), 'Synthetic record');
             await assert.rejects(decryptRequiredValue(migratedCiphertext, key), /Dato non leggibile/);
