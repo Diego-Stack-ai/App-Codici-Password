@@ -429,6 +429,7 @@ function createVaultEnvelopeCallables({onCall, HttpsError, getFirestore, FieldVa
         initializeVaultEnvelope: onCall(options, wrap(initializeVaultEnvelope)),
         replaceVaultEnvelope: onCall(options, wrap(replaceVaultEnvelope)),
         readVaultEnvelopeHistory: onCall(options, wrap(readVaultEnvelopeHistory)),
+        readVaultUnlockState: onCall(options, wrap(readVaultUnlockState)),
         restoreVaultEnvelope: onCall(options, wrap(restoreVaultEnvelope)),
         resolveVaultAuthContest: onCall(options, wrap(resolveVaultAuthContest))
     };
