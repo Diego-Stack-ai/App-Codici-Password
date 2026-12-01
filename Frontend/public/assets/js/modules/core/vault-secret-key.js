@@ -22,3 +22,66 @@ export function normalizeSecretKey(value) {
 export function formatSecretKey(value) {
     return normalizeSecretKey(value).match(/.{4}/g).join('-');
 }
+
+const encoder = new TextEncoder();
+const envelopeType = 'vault-secret-key-envelope';
+
+function envelopeContext(uid) {
+    if (typeof uid !== 'string' || !uid || uid.length > 128) throw new TypeError('VAULT_UID_INVALID');
+    return encoder.encode(JSON.stringify(['CodiciPassword', envelopeType, 1, uid]));
+}
+
+function base64(bytes) {
+    return btoa(String.fromCharCode(...bytes));
+}
+
+function readBase64(value, size) {
+    if (typeof value !== 'string' || value.length !== 4 * Math.ceil(size / 3)) {
+        throw new TypeError('SECRET_KEY_ENVELOPE_INVALID');
+    }
+    const bytes = Uint8Array.from(atob(value), character => character.charCodeAt(0));
+    if (bytes.length !== size || base64(bytes) !== value) throw new TypeError('SECRET_KEY_ENVELOPE_INVALID');
+    return bytes;
+}
+
+async function deriveWrappingKey(secretKey, salt, context, usage) {
+    const bytes = encoder.encode(normalizeSecretKey(secretKey));
+    try {
+        const input = await crypto.subtle.importKey('raw', bytes, 'HKDF', false, ['deriveKey']);
+        return await crypto.subtle.deriveKey(
+            {name: 'HKDF', hash: 'SHA-256', salt, info: context},
+            input, {name: 'AES-GCM', length: 256}, false, [usage]
+        );
+    } finally {
+        bytes.fill(0);
+    }
+}
+
+export async function wrapVaultKeyWithSecretKey(vaultKey, secretKey, uid) {
+    const context = envelopeContext(uid);
+    const salt = crypto.getRandomValues(new Uint8Array(16));
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    const plaintext = readBase64(vaultKey, 32);
+    try {
+        const key = await deriveWrappingKey(secretKey, salt, context, 'encrypt');
+        const ciphertext = await crypto.subtle.encrypt({name: 'AES-GCM', iv, additionalData: context}, key, plaintext);
+        return {version: 1, type: envelopeType, salt: base64(salt), iv: base64(iv), wrappedKey: base64(new Uint8Array(ciphertext))};
+    } finally {
+        plaintext.fill(0);
+    }
+}
+
+export async function unwrapVaultKeyWithSecretKey(envelope, secretKey, uid) {
+    if (envelope?.version !== 1 || envelope?.type !== envelopeType) throw new TypeError('SECRET_KEY_ENVELOPE_INVALID');
+    const context = envelopeContext(uid);
+    const salt = readBase64(envelope.salt, 16);
+    const iv = readBase64(envelope.iv, 12);
+    const ciphertext = readBase64(envelope.wrappedKey, 48);
+    const key = await deriveWrappingKey(secretKey, salt, context, 'decrypt');
+    const plaintext = new Uint8Array(await crypto.subtle.decrypt({name: 'AES-GCM', iv, additionalData: context}, key, ciphertext));
+    try {
+        return base64(plaintext);
+    } finally {
+        plaintext.fill(0);
+    }
+}
