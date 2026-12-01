@@ -95,7 +95,7 @@ test('registration reference is checked in a real Firestore transaction',
     {skip: !allowed, timeout: 60000}, async () => {
         const {generateVaultKey, wrapVaultKey, createVaultVerifier} = await import(CRYPTO_UTILS);
         const source = fs.readFileSync(path.resolve(path.dirname(require.resolve('../vault-envelope')), '../Frontend/public/assets/js/modules/core/vault-secret-key.js'), 'utf8');
-        const {deriveVaultAuthKey, generateSecretKey, wrapVaultKeyWithSecretKey, unlockVaultForManager} = await import(`data:text/javascript,${encodeURIComponent(source)}`);
+        const {deriveVaultAuthKey, generateSecretKey, wrapVaultKeyWithSecretKey, unwrapVaultKeyWithSecretKey, unlockVaultForManager} = await import(`data:text/javascript,${encodeURIComponent(source)}`);
         const app = initializeApp({projectId: 'demo-vault-envelope'}, `vault-reference-${crypto.randomUUID()}`);
         const db = getFirestore(app);
         const uid = `synthetic-${crypto.randomUUID()}`;
@@ -153,19 +153,34 @@ test('registration reference is checked in a real Firestore transaction',
             await current.update({unlockMode: 'legacy', generation: 1,
                 secretKeyEnvelopeGeneration: FieldValue.delete(), secretKeyEnvelope: FieldValue.delete()});
             const replacement = await encrypt(await decryptRequiredValue(firstCiphertext, key), nextKey);
+            const ownerAnchor = current.collection('anchor').doc('owner');
+            const recoveredFromKit = await unwrapVaultKeyWithSecretKey(nextEnvelope, secretKey, uid);
+            assert.equal(await decryptRequiredValue(replacement, recoveredFromKit), 'Synthetic record');
             const cutover = expectedRevision => db.runTransaction(async tx => {
-                const [vault, source] = await Promise.all([tx.get(current), tx.get(record)]);
+                const [vault, source, anchor, legacy] = await Promise.all([
+                    tx.get(current), tx.get(record), tx.get(ownerAnchor), tx.get(legacyRef)
+                ]);
                 if (vault.data()?.generation !== 1 || source.data()?.revision !== expectedRevision ||
-                    source.data()?.ciphertext !== firstCiphertext) throw new Error('SYNTHETIC_MIGRATION_CONFLICT');
+                    source.data()?.ciphertext !== firstCiphertext ||
+                    envelopeDigest(anchor.data()?.envelope ?? {}) !== digest ||
+                    envelopeDigest(legacy.data()?.vaultKeyEnvelope ?? {}) !== digest) throw new Error('SYNTHETIC_MIGRATION_CONFLICT');
                 tx.update(record, {ciphertext: replacement, revision: expectedRevision + 1});
                 tx.update(current, {unlockMode: 'secret-key', generation: 2,
-                    secretKeyEnvelopeGeneration: 2, secretKeyEnvelope: nextEnvelope});
+                    secretKeyEnvelopeGeneration: 2, secretKeyEnvelope: nextEnvelope,
+                    envelope: FieldValue.delete(), verifier: FieldValue.delete()});
+                tx.delete(ownerAnchor);
+                tx.delete(legacyRef);
             });
             await record.update({revision: 2});
             await assert.rejects(cutover(1), /SYNTHETIC_MIGRATION_CONFLICT/);
             assert.deepEqual(await callables.readVaultUnlockState(request()), {uid, mode: 'legacy'});
             assert.equal((await record.get()).data().ciphertext, firstCiphertext);
+            assert.equal((await ownerAnchor.get()).exists, true);
+            assert.equal((await legacyRef.get()).exists, true);
             await cutover(2);
+            assert.equal((await ownerAnchor.get()).exists, false);
+            assert.equal((await legacyRef.get()).exists, false);
+            assert.equal((await current.get()).data().envelope, undefined);
             const migratedCiphertext = (await record.get()).data().ciphertext;
             assert.equal(await decryptRequiredValue(migratedCiphertext, nextKey), 'Synthetic record');
             await assert.rejects(decryptRequiredValue(migratedCiphertext, key), /Dato non leggibile/);
