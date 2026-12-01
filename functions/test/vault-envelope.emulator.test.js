@@ -139,14 +139,36 @@ test('registration reference is checked in a real Firestore transaction',
 
             assert.deepEqual(await callables.readVaultUnlockState(request()), {uid, mode: 'legacy'});
 
-            // Stage only a synthetic migrated state. This test does not implement migration writes.
+            // Exercise the synthetic cutover in one Firestore transaction.
+            const record = db.doc(`users/${uid}/syntheticMigration/record`);
+            const {encrypt, decryptRequiredValue} = await import(CRYPTO_UTILS);
+            const firstCiphertext = await encrypt('Synthetic record', key);
+            await record.set({ciphertext: firstCiphertext, revision: 1});
             const secretKey = generateSecretKey();
             const nextKey = generateVaultKey();
             const nextEnvelope = await wrapVaultKeyWithSecretKey(nextKey, secretKey, uid);
             await current.update({unlockMode: 'secret-key', generation: 2,
                 secretKeyEnvelopeGeneration: 1, secretKeyEnvelope: nextEnvelope});
             await assert.rejects(callables.readVaultUnlockState(request()), {code: 'failed-precondition', message: 'VAULT_UNLOCK_STATE_INVALID'});
-            await current.update({secretKeyEnvelopeGeneration: 2});
+            await current.update({unlockMode: 'legacy', generation: 1,
+                secretKeyEnvelopeGeneration: FieldValue.delete(), secretKeyEnvelope: FieldValue.delete()});
+            const replacement = await encrypt(await decryptRequiredValue(firstCiphertext, key), nextKey);
+            const cutover = expectedRevision => db.runTransaction(async tx => {
+                const [vault, source] = await Promise.all([tx.get(current), tx.get(record)]);
+                if (vault.data()?.generation !== 1 || source.data()?.revision !== expectedRevision ||
+                    source.data()?.ciphertext !== firstCiphertext) throw new Error('SYNTHETIC_MIGRATION_CONFLICT');
+                tx.update(record, {ciphertext: replacement, revision: expectedRevision + 1});
+                tx.update(current, {unlockMode: 'secret-key', generation: 2,
+                    secretKeyEnvelopeGeneration: 2, secretKeyEnvelope: nextEnvelope});
+            });
+            await record.update({revision: 2});
+            await assert.rejects(cutover(1), /SYNTHETIC_MIGRATION_CONFLICT/);
+            assert.deepEqual(await callables.readVaultUnlockState(request()), {uid, mode: 'legacy'});
+            assert.equal((await record.get()).data().ciphertext, firstCiphertext);
+            await cutover(2);
+            const migratedCiphertext = (await record.get()).data().ciphertext;
+            assert.equal(await decryptRequiredValue(migratedCiphertext, nextKey), 'Synthetic record');
+            await assert.rejects(decryptRequiredValue(migratedCiphertext, key), /Dato non leggibile/);
 
             await assert.rejects(callables.replaceVaultEnvelope({
                 ...request(), data: {operationId: opId(), authKey, envelope, verifier, expectedGeneration: 2, reason: 'master-change'}
