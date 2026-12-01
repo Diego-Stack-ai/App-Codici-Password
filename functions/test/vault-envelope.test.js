@@ -330,7 +330,7 @@ test('createVaultEnvelopeCallables: App Check, regione, codici stabili e nessun 
     console.error = (...args) => errors.push(args.join(' '));
     try {
         const callables = createVaultEnvelopeCallables({onCall, HttpsError, getFirestore, FieldValue, now});
-        assert.deepEqual(Object.keys(callables).sort(), ['initializeVaultEnvelope', 'readVaultEnvelopeHistory', 'registerVaultAuth', 'replaceVaultEnvelope',
+        assert.deepEqual(Object.keys(callables).sort(), ['initializeVaultEnvelope', 'readVaultEnvelopeHistory', 'readVaultUnlockState', 'registerVaultAuth', 'replaceVaultEnvelope',
             'resolveVaultAuthContest', 'restoreVaultEnvelope']);
         assert.ok(registered.every(options => options.enforceAppCheck === true && options.region === 'europe-west1'));
         await assert.rejects(callables.registerVaultAuth(request({operationId: opId(60), authKey: authKey(1), envelopeDigest: 'f'.repeat(64)})),
