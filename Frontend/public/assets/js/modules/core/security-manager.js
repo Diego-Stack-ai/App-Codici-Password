@@ -39,7 +39,6 @@ function assertCurrentSession(uid, generation, signal) {
         throw error;
     }
 }
-const updateGlobalState = () => {};
 
 const STORAGE_PREFIX = 'codex_vault_secret_';
 
@@ -201,7 +200,6 @@ function getStorageKey(uid) {
 
 function _clearSessionStorage() {
     clearVaultSession();
-    updateGlobalState();
 }
 
 // FIX 4: Cleanup centralizzato su logout / cambio UID
@@ -226,12 +224,10 @@ export function softLock() {
     _vaultKeyMaterial = null; _frameFencePermit = null;
     _clearSessionStorage();
     globalThis.dispatchEvent?.(new Event('vault-session-locked'));
-    updateGlobalState();
 }
 
 export function isAutoUnlockActive() {
     if (_vaultAutoUnlock && _vaultKeyMaterial) {
-        updateGlobalState();
         return true;
     }
     const uid = auth.currentUser?.uid;
@@ -351,40 +347,23 @@ async function ensureFrameMaterial(fresh) {
 }
 
 async function ensureVaultKeyMaterialInternal(options = {}) {
-    if (options.readUnlockState) {
-        const uid = auth.currentUser?.uid;
-        const generation = _sessionGeneration;
-        const assertCurrent = () => assertCurrentSession(uid, generation, options.signal);
-        const {unlockVaultForManager} = await import('./vault-secret-key.js');
-        const {material, usedLegacy} = await unlockVaultForManager({
-            uid, assertCurrent, readUnlockState: options.readUnlockState,
-            showInputModal, signal: options.signal,
-            unlockLegacy: () => ensureLegacyVaultKeyMaterial(options)
-        });
-        assertCurrent();
-        if (!material) throw new Error("Chiave di crittografia non fornita.");
-        if (!usedLegacy) {
-            _vaultKeyMaterial = material;
-            _vaultAutoUnlock = false;
-            _isSoftLocked = false;
-            updateGlobalState();
-        }
-        return material;
-    }
-    return ensureLegacyVaultKeyMaterial(options);
-}
-
-async function ensureLegacyVaultKeyMaterial(options) {
     const generation = _sessionGeneration;
     const forceReload = typeof options === 'boolean' ? options : !!options.forceReload;
     const promptImmediately = typeof options === 'object' && options.promptImmediately === true;
     const allowBiometricForReload = typeof options === 'object' && options.allowBiometricForReload === true;
 
-    if (_vaultKeyMaterial && !forceReload) return _vaultKeyMaterial;
+    if (_vaultKeyMaterial && !forceReload && !options.readUnlockState) return _vaultKeyMaterial;
 
     const uid = auth.currentUser?.uid;
     const assertCurrent = () => assertCurrentSession(uid, generation, options.signal);
     assertCurrent();
+    if (options.readUnlockState) {
+        const {unlockVaultForManager} = await import('./vault-secret-key.js');
+        return unlockVaultForManager({uid, assertCurrent, showInputModal, options, accept(material) {
+            _isSoftLocked = _vaultAutoUnlock = false;
+            return _vaultKeyMaterial = material;
+        }, unlockLegacy: () => ensureVaultKeyMaterialInternal({...options, readUnlockState: null})});
+    }
     if (!forceReload && uid) {
         const sessionKey = await restoreVaultSession(uid);
         assertCurrent();
@@ -392,7 +371,6 @@ async function ensureLegacyVaultKeyMaterial(options) {
             _vaultKeyMaterial = sessionKey;
             _isSoftLocked = false;
             _vaultAutoUnlock = true;
-            updateGlobalState();
             return _vaultKeyMaterial;
         }
     }
@@ -404,7 +382,6 @@ async function ensureLegacyVaultKeyMaterial(options) {
             _vaultKeyMaterial = recovered;
             await saveVaultSession(_vaultKeyMaterial, uid);
             assertCurrent();
-            updateGlobalState();
             return _vaultKeyMaterial;
         }
     }
@@ -476,7 +453,6 @@ async function ensureLegacyVaultKeyMaterial(options) {
         _vaultAutoUnlock = true;
         await saveVaultSession(_vaultKeyMaterial, uid);
         assertCurrent();
-        updateGlobalState();
 
         showToast("Vault sbloccata correttamente!", "success");
         return _vaultKeyMaterial;
@@ -507,7 +483,6 @@ export async function resetVault() {
             syncFailed = true;
         }
     }
-    updateGlobalState();
     showToast("Accesso biometrico rimosso. La Vault richiederà la Master Password.", "info");
     setTimeout(() => window.location.reload(), 1500);
     return !syncFailed;
@@ -701,10 +676,8 @@ export function clearSession({notifyFrame = true} = {}) {
     _isSoftLocked = false;
     _clearSessionStorage();
     globalThis.dispatchEvent?.(new Event('vault-session-locked'));
-    updateGlobalState();
 }
 
-updateGlobalState();
 // Alias di compatibilità: i moduli esistenti migreranno gradualmente al nome canonico.
 export const ensureMasterKey = ensureVaultKeyMaterial;
 export { encrypt, decrypt };
