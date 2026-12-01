@@ -133,6 +133,8 @@ test('registration reference is checked in a real Firestore transaction',
             assert.equal((await current.get()).data().generation, 1);
             assert.deepEqual((await current.collection('anchor').doc('owner').get()).data().envelope, envelope);
 
+            assert.deepEqual(await callables.readVaultUnlockState(request()), {uid, mode: 'legacy'});
+
             // Stage only a synthetic migrated state. This test does not implement migration writes.
             const secretKey = generateSecretKey();
             const nextKey = generateVaultKey();
