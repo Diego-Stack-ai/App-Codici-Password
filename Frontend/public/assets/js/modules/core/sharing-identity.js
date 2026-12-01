@@ -43,7 +43,7 @@ export async function createSharingIdentity({uid, vaultKeyMaterial, createdAt = 
     };
 }
 
-export async function openSharingIdentity({publicIdentity, privateEnvelope, uid, vaultKeyMaterial}) {
+async function readSharingPrivateJwk({publicIdentity, privateEnvelope, uid, vaultKeyMaterial}) {
     if (publicIdentity?.schemaVersion !== 1 || privateEnvelope?.schemaVersion !== 1 ||
         publicIdentity.uid !== uid || privateEnvelope.uid !== uid ||
         publicIdentity.keyId !== privateEnvelope.keyId ||
@@ -62,11 +62,36 @@ export async function openSharingIdentity({publicIdentity, privateEnvelope, uid,
     } catch {
         throw new Error('SHARING_IDENTITY_AUTHENTICITY_INVALID');
     }
+    if (['kty', 'crv', 'x', 'y'].some(field => privateJwk?.[field] !== publicIdentity.publicJwk[field])) {
+        throw new Error('SHARING_IDENTITY_MISMATCH');
+    }
+    return privateJwk;
+}
+
+export async function openSharingIdentity(options) {
+    const {publicIdentity} = options;
+    const privateJwk = await readSharingPrivateJwk(options);
     const [publicKey, privateKey] = await Promise.all([
         crypto.subtle.importKey('jwk', publicIdentity.publicJwk, {name: 'ECDH', namedCurve: 'P-256'}, false, []),
         crypto.subtle.importKey('jwk', privateJwk, {name: 'ECDH', namedCurve: 'P-256'}, false, ['deriveBits'])
     ]);
     return {keyId: publicIdentity.keyId, publicKey, privateKey};
+}
+
+export async function rewrapSharingIdentity(options, nextVaultKeyMaterial) {
+    const {uid, publicIdentity, privateEnvelope} = options;
+    const privateJwk = await readSharingPrivateJwk(options);
+    const salt = crypto.getRandomValues(new Uint8Array(32));
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    const additionalData = encoder.encode(`CodiciPassword:sharing-identity:v1:${uid}:${publicIdentity.keyId}`);
+    const clear = encoder.encode(JSON.stringify(privateJwk));
+    try {
+        const ciphertext = await crypto.subtle.encrypt({name: 'AES-GCM', iv, additionalData},
+            await deriveWrappingKey(nextVaultKeyMaterial, salt, ['encrypt']), clear);
+        return {...privateEnvelope, salt: toBase64(salt), iv: toBase64(iv), ciphertext: toBase64(ciphertext)};
+    } finally {
+        clear.fill(0);
+    }
 }
 
 export function assertIdentityUpdate(currentIdentity, candidateIdentity) {
