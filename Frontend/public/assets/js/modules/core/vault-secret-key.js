@@ -148,3 +148,15 @@ export async function unlockVaultFromServer({readUnlockState, ...options}) {
     const state = await readUnlockState();
     return resolveVaultUnlockMaterial({...options, state});
 }
+
+export async function unlockVaultForManager({uid, assertCurrent, readUnlockState, readSecretKey, unlockLegacy}) {
+    let usedLegacy = false;
+    const material = await unlockVaultFromServer({
+        uid, assertCurrent, readUnlockState, readSecretKey,
+        unlockLegacy: () => {
+            usedLegacy = true;
+            return unlockLegacy();
+        }
+    });
+    return {material, usedLegacy};
+}
