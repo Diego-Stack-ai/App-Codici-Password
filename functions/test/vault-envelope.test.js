@@ -470,3 +470,30 @@ test('busta di recupero: una sostituzione ordinaria non la cambia', async () => 
     assert.deepEqual(db.docs.get(`${envelopePath}/anchor/owner`).envelope, envelope(1));
     assert.equal(db.docs.get(`${envelopePath}/anchor/owner`).generation, 1);
 });
+
+test('registration callable requires the independently provisioned envelope and key reference', async () => {
+    class HttpsError extends Error {
+        constructor(code, message, details) {super(message); this.code = code; this.details = details;}
+    }
+    const db = legacyDb();
+    const callable = createVaultEnvelopeCallables({
+        onCall: (_options, handler) => handler, HttpsError, getFirestore: () => db, FieldValue, now
+    }).registerVaultAuth;
+    const digest = envelopeDigest(envelope(1));
+    const data = {operationId: opId(240), authKey: authKey(1), envelopeDigest: digest};
+    await assert.rejects(callable(request(data)), {code: 'failed-precondition', message: 'VAULT_REGISTRATION_REFERENCE_REQUIRED'});
+    assert.equal(db.docs.has(envelopePath), false);
+
+    db.docs.set(`vaultRegistrationReferences/${UID}`, {
+        schemaVersion: 1, authHash: authHashOf(authKey(1)), envelopeDigest: digest, verifierDigest: envelopeDigest(verifier(1))
+    });
+    await assert.rejects(callable(request({...data, authKey: authKey(2)})),
+        {code: 'permission-denied', message: 'VAULT_REGISTRATION_REFERENCE_MISMATCH'});
+    db.docs.set(legacyPath, {vaultKeyEnvelope: envelope(1), verifier: verifier(2)});
+    await assert.rejects(callable(request(data)), {code: 'permission-denied', message: 'VAULT_REGISTRATION_REFERENCE_MISMATCH'});
+    assert.equal(db.docs.has(envelopePath), false);
+
+    db.docs.set(legacyPath, {vaultKeyEnvelope: envelope(1), verifier: verifier(1)});
+    assert.deepEqual(await callable(request(data)), {generation: 1, alreadyRegistered: false});
+    assert.deepEqual(db.docs.get(`${envelopePath}/anchor/owner`).envelope, envelope(1));
+});
