@@ -12,9 +12,10 @@ export async function enrollWithSecretKeyKit({vaultKey, uid, dialog, signal}) {
 function confirmKit(dialog, kit, signal) {
     if (dialog.open) throw new Error('SECRET_KEY_DIALOG_BUSY');
     const output = dialog.querySelector('[data-secret-key-kit]');
+    const continueButton = dialog.querySelector('[data-secret-key-continue]');
     const form = dialog.querySelector('form');
     const input = form.querySelector('input');
-    const cancel = form.querySelector('[data-secret-key-cancel]');
+    const cancel = dialog.querySelector('[data-secret-key-cancel]');
     const toggle = form.querySelector('[data-secret-key-show]');
 
     return new Promise((resolve, reject) => {
@@ -37,10 +38,16 @@ function confirmKit(dialog, kit, signal) {
         const dismiss = () => finish(null);
         const options = {signal: events.signal};
 
+        continueButton.addEventListener('click', () => {
+            output.textContent = '';
+            continueButton.hidden = true;
+            form.hidden = false;
+            input.focus();
+        }, options);
         dialog.addEventListener('close', dismiss, options);
         form.addEventListener('submit', event => {
             event.preventDefault();
-            finish(input.value);
+            if (!form.hidden) finish(input.value);
         }, options);
         cancel.addEventListener('click', dismiss, options);
         toggle.addEventListener('click', () => {
@@ -55,9 +62,11 @@ function confirmKit(dialog, kit, signal) {
         input.autocomplete = 'off';
         input.spellcheck = false;
         output.textContent = kit;
+        continueButton.hidden = false;
+        form.hidden = true;
         try {
             dialog.showModal();
-            input.focus();
+            continueButton.focus();
         } catch (error) {
             cleanup();
             reject(error);
