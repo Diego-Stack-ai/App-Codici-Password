@@ -358,8 +358,7 @@ async function ensureVaultKeyMaterialInternal(options = {}) {
         const {unlockVaultForManager} = await import('./vault-secret-key.js');
         const {material, usedLegacy} = await unlockVaultForManager({
             uid, assertCurrent, readUnlockState: options.readUnlockState,
-            readSecretKey: async () => (await showInputModal("SBLOCCO VAULT", '', "Secret Key",
-                "Inserisci o incolla la Secret Key dal kit.", {vaultSecret: true, signal: options.signal})) || null,
+            showInputModal, signal: options.signal,
             unlockLegacy: () => ensureLegacyVaultKeyMaterial(options)
         });
         assertCurrent();
