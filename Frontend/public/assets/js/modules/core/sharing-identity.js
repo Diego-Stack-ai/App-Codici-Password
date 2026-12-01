@@ -70,9 +70,6 @@ async function readSharingPrivateJwk({publicIdentity, privateEnvelope, uid, vaul
     } catch {
         throw new Error('SHARING_IDENTITY_AUTHENTICITY_INVALID');
     }
-    if (['kty', 'crv', 'x', 'y'].some(field => privateJwk?.[field] !== publicIdentity.publicJwk[field])) {
-        throw new Error('SHARING_IDENTITY_MISMATCH');
-    }
     return privateJwk;
 }
 
@@ -88,6 +85,9 @@ export async function openSharingIdentity(options) {
 
 export async function rewrapSharingIdentity(options, nextVaultKeyMaterial) {
     const privateJwk = await readSharingPrivateJwk(options);
+    if (['kty', 'crv', 'x', 'y'].some(field => privateJwk?.[field] !== options.publicIdentity.publicJwk[field])) {
+        throw new Error('SHARING_IDENTITY_MISMATCH');
+    }
     return sealSharingPrivateJwk(options.privateEnvelope, privateJwk, nextVaultKeyMaterial);
 }
 
