@@ -184,7 +184,7 @@ async function registerVaultAuth(request, {db, FieldValue, now = Date.now, requi
             }
         }
         transaction.set(r.envelopeRef, {schemaVersion: SCHEMA_VERSION, generation: 1, envelope, verifier, authHash,
-            authVersion: AUTH_VERSION, origin: 'registered', registeredAt: FieldValue.serverTimestamp(),
+            authVersion: AUTH_VERSION, unlockMode: 'legacy', origin: 'registered', registeredAt: FieldValue.serverTimestamp(),
             updatedAt: FieldValue.serverTimestamp(), lastOperationId: operationId,
             contested: false, contestCodeHashes: contestSnapshot(recovery)});
         pinAnchor(transaction, r, FieldValue, 1, envelope, verifier);
@@ -214,7 +214,7 @@ async function initializeVaultEnvelope(request, {db, FieldValue, now = Date.now}
             return {reject: ['failed-precondition', 'LEGACY_VERIFIER_EXISTS']};
         }
         transaction.set(r.envelopeRef, {schemaVersion: SCHEMA_VERSION, generation: 1, envelope, verifier, authHash,
-            authVersion: AUTH_VERSION, origin: 'initialized', registeredAt: FieldValue.serverTimestamp(),
+            authVersion: AUTH_VERSION, unlockMode: 'legacy', origin: 'initialized', registeredAt: FieldValue.serverTimestamp(),
             updatedAt: FieldValue.serverTimestamp(), lastOperationId: operationId,
             contested: false, contestCodeHashes: contestSnapshot(recovery)});
         pinAnchor(transaction, r, FieldValue, 1, envelope, verifier);
