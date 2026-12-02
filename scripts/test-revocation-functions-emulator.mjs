@@ -2,6 +2,9 @@ import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import {createRequire} from 'node:module';
 import {readFile} from 'node:fs/promises';
+import {resolve, sep} from 'node:path';
+import {fileURLToPath} from 'node:url';
+import {chromium} from 'playwright';
 
 // PR-B (issue #373): collaudo della revoca globale con le Functions REALI in emulatore
 // (Auth, Firestore, Functions; progetto demo). Avvio:
@@ -28,6 +31,52 @@ const uid = `synthetic-revocation-${randomUUID()}`, email = `${uid}@example.inva
 const results = [];
 const step = (name, value) => {results.push(name); console.log(`ok - ${name}${value === undefined ? '' : ` (${value})`}`);};
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+
+async function verifyBrowserUnlock({readUnlockState, secretKey, vaultKey}) {
+    const origin = 'http://vault-emulator-test.localhost';
+    const root = resolve(fileURLToPath(new URL('../Frontend/public/', import.meta.url)));
+    const browser = await chromium.launch({channel: 'chrome', headless: true});
+    try {
+        const context = await browser.newContext({serviceWorkers: 'block'});
+        await context.exposeFunction('readDemoUnlockState', readUnlockState);
+        await context.route('**/*', async route => {
+            const url = new URL(route.request().url());
+            if (url.origin !== origin) return route.abort();
+            if (url.pathname === '/') {
+                return route.fulfill({contentType: 'text/html', body: `<!doctype html>
+                    <link rel="stylesheet" href="/assets/css/core.css">
+                    <link rel="stylesheet" href="/assets/css/core_ui.css">
+                    <script type="module" src="/demo.mjs"></script>
+                    <body></body>`});
+            }
+            if (url.pathname === '/demo.mjs') {
+                return route.fulfill({contentType: 'text/javascript', body: `
+                    import {showInputModal} from '/assets/js/ui-core-v129.js';
+                    import {unlockVaultForManager} from '/assets/js/modules/core/vault-secret-key.js';
+                    window.demoUnlock = unlockVaultForManager({
+                        uid: ${JSON.stringify(uid)}, showInputModal,
+                        options: {readUnlockState: window.readDemoUnlockState},
+                        assertCurrent() {},
+                        accept: key => key,
+                        unlockLegacy() { throw new Error('LEGACY_UNLOCK_UNEXPECTED'); }
+                    });
+                `});
+            }
+            const asset = resolve(root, '.' + url.pathname);
+            if (!asset.startsWith(root + sep + 'assets' + sep)) return route.abort();
+            const contentType = url.pathname.endsWith('.css') ? 'text/css' : 'text/javascript';
+            return route.fulfill({contentType, body: await readFile(asset)});
+        });
+        const page = await context.newPage();
+        await page.goto(origin);
+        await page.getByPlaceholder('Secret Key', {exact: true}).fill(secretKey, {timeout: 10000});
+        await page.locator('#modal-confirm-btn').click({timeout: 10000});
+        assert.equal(await page.evaluate(() => window.demoUnlock), vaultKey);
+    } finally {
+        await browser.close();
+    }
+}
 
 async function signIn() {
     const response = await fetch(`${authBase}/identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=demo-key`, {
@@ -69,14 +118,15 @@ try {
     const envelope = await wrapVaultKeyWithSecretKey(vaultKey, secretKey, uid);
     await vaultRef.set({schemaVersion: 1, generation: 1, unlockMode: 'secret-key',
         secretKeyEnvelopeGeneration: 1, secretKeyEnvelope: envelope});
+    async function readUnlockState(idToken) {
+        const response = await callable('readVaultUnlockState', idToken);
+        if (revokedError(response)) throw new Error('SESSION_REVOKED');
+        assert.equal(response.status, 200);
+        return response.result;
+    }
     const unlock = idToken => unlockVaultFromServer({
         uid,
-        async readUnlockState() {
-            const response = await callable('readVaultUnlockState', idToken);
-            if (revokedError(response)) throw new Error('SESSION_REVOKED');
-            assert.equal(response.status, 200);
-            return response.result;
-        },
+        readUnlockState: () => readUnlockState(idToken),
         assertCurrent() {},
         readSecretKey: async () => secretKey,
         unlockLegacy: () => assert.fail('Secret Key Vault entered legacy unlock'),
@@ -164,7 +214,8 @@ try {
     assert.equal(revokedError(renewed), false, JSON.stringify(renewed));
     assert.equal(await readOwnProfile(fresh.idToken), 200);
     assert.equal(await unlock(fresh.idToken), vaultKey);
-    step('sblocco Secret Key dopo la revoca con un nuovo login');
+    await verifyBrowserUnlock({readUnlockState: () => readUnlockState(fresh.idToken), secretKey, vaultKey});
+    step('sblocco Secret Key dal dialogo del browser dopo la revoca e un nuovo login');
     step('nuovo login: callable e lettura accettate');
 
     // 9. Un altro client dello stesso utente, aperto dopo la revoca, lavora normalmente.
