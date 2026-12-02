@@ -199,6 +199,10 @@ test('registration reference is checked in a real Firestore transaction',
             const addedCiphertext = await encrypt('Synthetic concurrent record', key);
             await addedRecord.set({ciphertext: addedCiphertext, revision: 1});
             await assert.rejects(cutover(2), /SYNTHETIC_MIGRATION_INVENTORY_CHANGED/);
+            const unchangedAttachment = (await attachment.get()).data();
+            assert.equal(unchangedAttachment.revision, 1);
+            assert.equal(unchangedAttachment.ciphertext, attachmentCiphertext);
+            assert.deepEqual(Buffer.from(await openAttachment(unchangedAttachment.ciphertext, key)), clearAttachment);
             assert.deepEqual(await callables.readVaultUnlockState(request()), {uid, mode: 'legacy'});
             assert.equal((await record.get()).data().ciphertext, firstCiphertext);
             assert.equal((await ownerAnchor.get()).exists, true);
