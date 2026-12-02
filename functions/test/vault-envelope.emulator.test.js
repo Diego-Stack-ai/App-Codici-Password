@@ -97,7 +97,7 @@ test('registration reference is checked in a real Firestore transaction',
     {skip: !allowed, timeout: 60000}, async () => {
         const {generateVaultKey, wrapVaultKey, createVaultVerifier} = await import(CRYPTO_UTILS);
         const source = fs.readFileSync(path.resolve(path.dirname(require.resolve('../vault-envelope')), '../Frontend/public/assets/js/modules/core/vault-secret-key.js'), 'utf8');
-        const {deriveVaultAuthKey, generateSecretKey, wrapVaultKeyWithSecretKey, unwrapVaultKeyWithSecretKey, unlockVaultForManager} = await import(`data:text/javascript,${encodeURIComponent(source).replaceAll("'", '%27')}`);
+        const {deriveVaultAuthKey, generateSecretKey, wrapVaultKeyWithSecretKey, unwrapVaultKeyWithSecretKey, unlockVaultForManager} = await import(`data:text/javascript,${encodeURIComponent(source)}`);
         const app = initializeApp({projectId: 'demo-vault-envelope'}, `vault-reference-${crypto.randomUUID()}`);
         const db = getFirestore(app);
         const uid = `synthetic-${crypto.randomUUID()}`;
@@ -147,7 +147,7 @@ test('registration reference is checked in a real Firestore transaction',
             const addedRecord = inventory.doc('pending-write');
             const {encrypt, decryptRequiredValue} = await import(CRYPTO_UTILS);
             const sharedDir = path.resolve(path.dirname(require.resolve('../vault-envelope')), '../Frontend/public/assets/js/modules/shared');
-            const moduleUrl = source => `data:text/javascript,${encodeURIComponent(source)}`;
+            const moduleUrl = source => `data:text/javascript;base64,${Buffer.from(source).toString('base64')}`;
             const policyUrl = moduleUrl(fs.readFileSync(path.join(sharedDir, 'attachment-content-policy.mjs'), 'utf8'));
             const securitySource = fs.readFileSync(path.join(sharedDir, 'attachment-security.js'), 'utf8');
             const {encryptAttachmentFile, decryptAttachmentBytes} = await import(
