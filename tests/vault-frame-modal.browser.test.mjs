@@ -10,13 +10,19 @@ import {chromium} from 'playwright';
 const root = resolve(fileURLToPath(new URL('../Frontend/public/', import.meta.url)));
 const parentModule = `import {createVaultFrameOwner} from '/assets/js/modules/core/vault-frame-owner.mjs';
 import {showInputModal} from '/assets/js/ui-core-v129.js';
+import {unlockVaultForManager, wrapVaultKeyWithSecretKey} from '/assets/js/modules/core/vault-secret-key.js';
 document.body.hidden=false;document.body.inert=false;
 const state=window.fixture={unlocks:0,confirms:0,clears:0,allowed:true,locks:[]};
 const frame=document.getElementById('vault-frame');
+const secretKeyMode=new URLSearchParams(location.search).has('synthetic-secret-key');
+const material='BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc=';
+const envelope=secretKeyMode ? await wrapVaultKeyWithSecretKey(material,'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567','synthetic') : null;
 const owner=createVaultFrameOwner({window,iframe:frame,release:'fixture',
 getIdentity:()=>({uid:'synthetic',epoch:'fixture-fence'}),validateIdentity:async()=>state.allowed,
 readPermit:async()=>({enabled:state.allowed,uid:'synthetic',version:1,expiresAt:Date.now()+3600000}),readTimeout:async()=>3,
-unlock:async(uid,{signal})=>{state.unlocks++;return showInputModal('Synthetic unlock','','Synthetic input','No real credentials.',{vaultSecret:true,signal});},
+unlock:async(uid,{signal})=>{state.unlocks++;
+if(secretKeyMode)return unlockVaultForManager({uid,showInputModal,options:{signal,readUnlockState:async()=>({uid,mode:'secret-key',generation:1,envelopeGeneration:1,envelope})},assertCurrent(){if(signal.aborted||!state.allowed)throw Error('SESSION_CHANGED');},accept:key=>key,unlockLegacy(){throw Error('LEGACY_UNLOCK_UNEXPECTED');}});
+return showInputModal('Synthetic unlock','','Synthetic input','No real credentials.',{vaultSecret:true,signal});},
 confirmSensitive:async({signal})=>{state.confirms++;return (await showInputModal('Synthetic fresh proof','','Synthetic input','No real credentials.',{vaultSecret:true,signal}))==='SYNTHETIC-ONLY';},
 clearMaterial:()=>state.clears++,onState:s=>{state.locks.push(s.reason||'started');document.getElementById('frame-status').hidden=!s.locked;}});
 window.frameOwner=owner;window.openSyntheticModal=(signal)=>showInputModal('Replacement','','Synthetic input','',{vaultSecret:true,signal});
@@ -55,7 +61,7 @@ test.before(async()=>{
 });
 test.after(async()=>{await browser?.close();if(server)await new Promise(ok=>server.close(ok));});
 
-async function fixture({viewport={width:1280,height:850},dropCss=false,dropFocusGuard=false}={}){
+async function fixture({viewport={width:1280,height:850},dropCss=false,dropFocusGuard=false,secretKeyMode=false}={}){
     const context=await browser.newContext({viewport,serviceWorkers:'block'});
     let outside=0;
     await context.route('**/*',route=>{
@@ -68,7 +74,7 @@ async function fixture({viewport={width:1280,height:850},dropCss=false,dropFocus
     const page=await context.newPage(),errors=[];
     page.on('pageerror',error=>errors.push(error.name));
     try {
-        await page.goto(base+'/app.html');
+        await page.goto(base+'/app.html'+(secretKeyMode?'?synthetic-secret-key':''));
         await page.waitForFunction(()=>window.fixture?.started&&window.fixture.unlocks===1);
         await page.locator('#protocol-input-modal.active').waitFor({state:'attached'});
         return {context,page,errors,outside:()=>outside,child:()=>page.frames().find(f=>f!==page.mainFrame())};
@@ -208,4 +214,17 @@ test('already-aborted and replaced dialogs leave no orphan modal or inert hold',
         assert.equal(await f.page.locator('#vault-frame').evaluate(el=>el.inert),false);
         assert.deepEqual(f.errors,[]);
     }finally{await f.context.close();}
+});
+
+test('a fresh browser context unlocks the real Vault frame through the Secret Key dialog', async () => {
+    const f = await fixture({secretKeyMode:true});
+    try {
+        await assertPrompt(f.page);
+        assert.equal(await f.page.locator('#protocol-input-modal').getByText('Secret Key', {exact:true}).isVisible(), true);
+        await f.page.locator('#protocol-input-modal-input').fill('ABCD-EFGH-IJKL-MNOP-QRST-UVWX-YZ23-4567');
+        await f.page.locator('#modal-confirm-btn').click();
+        await f.page.waitForFunction(() => window.frameOwner.session.state().unlocked);
+        assert.deepEqual(f.errors, []);
+        assert.equal(f.outside(), 0);
+    } finally {await f.context.close();}
 });
