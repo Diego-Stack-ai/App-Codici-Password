@@ -5,6 +5,7 @@ import {readFile} from 'node:fs/promises';
 import {resolve, sep} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {chromium} from 'playwright';
+import {build} from 'esbuild';
 
 // PR-B (issue #373): collaudo della revoca globale con le Functions REALI in emulatore
 // (Auth, Firestore, Functions; progetto demo). Avvio:
@@ -75,6 +76,85 @@ async function verifyBrowserUnlock({readUnlockState, secretKey, vaultKey}) {
         assert.equal(await page.evaluate(() => window.demoUnlock), vaultKey);
     } finally {
         await browser.close();
+    }
+}
+
+async function verifyAppEntry({secretKey}) {
+    const origin = 'http://vault-emulator-test.localhost';
+    const root = resolve(fileURLToPath(new URL('../Frontend/public/', import.meta.url)));
+    const {outputFiles} = await build({bundle: true, write: false, format: 'esm', platform: 'browser',
+        stdin: {resolveDir: resolve(root, '../..'), contents: `
+            export * from 'firebase/app';
+            export * from 'firebase/auth';
+            export * from 'firebase/firestore';
+            export * from 'firebase/functions';
+            export * from 'firebase/storage';
+            export * from 'firebase/messaging';
+            export * from 'firebase/app-check';
+        `}});
+    const policy = db.doc('vaultFramePolicy/current');
+    const previousPolicy = await policy.get();
+    await policy.set({schemaVersion: 2, version: 2, enabled: true});
+    let browser;
+    try {
+        browser = await chromium.launch({channel: 'chrome', headless: true});
+        const context = await browser.newContext({serviceWorkers: 'block'});
+        let unlockReads = 0;
+        await context.route('**/*', async route => {
+            const url = new URL(route.request().url());
+            if (url.href === functionsBase + '/readVaultUnlockState') {
+                const authorization = route.request().headers().authorization;
+                assert.ok(authorization?.startsWith('Bearer '));
+                const result = await callable('readVaultUnlockState', authorization.slice(7));
+                unlockReads++;
+                return route.fulfill({status: result.status, json: result.status === 200 ? {result: result.result} : {error: result.error}});
+            }
+            if (url.origin === authBase || url.origin === 'http://127.0.0.1:8080') return route.continue();
+            if (url.origin !== origin) return route.abort();
+            if (url.pathname === '/assets/js/vendor/firebase-runtime.js') {
+                return route.fulfill({contentType: 'text/javascript', body: outputFiles[0].text});
+            }
+            if (url.pathname === '/assets/js/firebase-config.js') {
+                return route.fulfill({contentType: 'text/javascript', body: `
+                    import {initializeApp, getAuth, getFirestore, getFunctions, getStorage,
+                        connectAuthEmulator, connectFirestoreEmulator, connectFunctionsEmulator,
+                        signInWithEmailAndPassword} from '/assets/js/vendor/firebase-runtime.js';
+                    const app = initializeApp({apiKey: 'demo-key', projectId: ${JSON.stringify(project)},
+                        storageBucket: ${JSON.stringify(project + '.appspot.com')}});
+                    export const auth = getAuth(app), db = getFirestore(app), storage = getStorage(app);
+                    export const functions = getFunctions(app, 'europe-west1');
+                    export const vaultUnlockFunctions = functions;
+                    connectAuthEmulator(auth, ${JSON.stringify(authBase)}, {disableWarnings: true});
+                    connectFirestoreEmulator(db, '127.0.0.1', 8080);
+                    connectFunctionsEmulator(functions, '127.0.0.1', 5001);
+                    export const getMessagingInstance = async () => null;
+                    export const signInFixture = (email, password) => signInWithEmailAndPassword(auth, email, password);
+                `});
+            }
+            if (url.pathname === '/signin-fixture') return route.fulfill({contentType: 'text/html', body: '<!doctype html>'});
+            const asset = resolve(root, '.' + url.pathname);
+            if (!asset.startsWith(root + sep)) return route.abort();
+            return route.fulfill({path: asset});
+        });
+        const page = await context.newPage();
+        await page.goto(origin + '/signin-fixture');
+        await page.evaluate(async ({email, password}) => {
+            const {signInFixture} = await import('/assets/js/firebase-config.js?v=1.2.301');
+            await signInFixture(email, password);
+        }, {email, password});
+        await page.goto(origin + '/app.html?route=/home_page.html');
+        await page.getByPlaceholder('Secret Key', {exact: true}).fill(secretKey, {timeout: 20000});
+        await page.locator('#modal-confirm-btn').click();
+        await page.locator('#protocol-input-modal.active').waitFor({state: 'hidden'});
+        await page.waitForFunction(() => {
+            const frame = document.querySelector('#vault-frame');
+            return frame?.style.visibility === 'visible' && !frame.inert;
+        }, undefined, {timeout: 20000});
+        assert.ok(unlockReads > 0);
+    } finally {
+        await browser?.close();
+        if (previousPolicy.exists) await policy.set(previousPolicy.data());
+        else await policy.delete();
     }
 }
 
@@ -216,6 +296,10 @@ try {
     assert.equal(await unlock(fresh.idToken), vaultKey);
     await verifyBrowserUnlock({readUnlockState: () => readUnlockState(fresh.idToken), secretKey, vaultKey});
     step('sblocco Secret Key dal dialogo del browser dopo la revoca e un nuovo login');
+    await db.doc(`users/${uid}`).set({passwordPolicyVersion: 1,
+        settings: {language: 'it', firstConfiguration: {version: 1, completed: true}}}, {merge: true});
+    await verifyAppEntry({secretKey});
+    step('sblocco Secret Key da app.html con Firebase in emulatore');
     step('nuovo login: callable e lettura accettate');
 
     // 9. Un altro client dello stesso utente, aperto dopo la revoca, lavora normalmente.
