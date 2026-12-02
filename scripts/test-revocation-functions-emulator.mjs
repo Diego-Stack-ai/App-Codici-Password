@@ -114,7 +114,26 @@ async function verifyAppEntry({secretKey}) {
                 unlockReads++;
                 return route.fulfill({status: result.status, headers, json: result.status === 200 ? {result: result.result} : {error: result.error}});
             }
-            if (url.origin === authBase || url.origin === 'http://127.0.0.1:8080') return route.continue();
+            if (url.origin === 'http://127.0.0.1:8080') return route.continue();
+            if (url.origin === origin && url.pathname.startsWith('/demo-auth/')) {
+                // Keep browser Auth requests on the fixture origin. The runner
+                // forwards them only to the loopback Auth emulator.
+                const request = route.request();
+                const path = url.pathname.slice('/demo-auth'.length);
+                if (!/^\/(?:identitytoolkit|securetoken)\.googleapis\.com\//.test(path)) {
+                    return route.abort();
+                }
+                const endpoint = new URL(authBase);
+                endpoint.pathname = path;
+                endpoint.search = url.search;
+                const response = await fetch(endpoint, {
+                    method: request.method(),
+                    headers: {'content-type': request.headers()['content-type'] ?? 'application/json'},
+                    body: request.postDataBuffer() ?? undefined
+                });
+                return route.fulfill({status: response.status, contentType: 'application/json',
+                    body: await response.text()});
+            }
             if (url.origin !== origin) return route.abort();
             if (url.pathname === '/assets/js/vendor/firebase-runtime.js') {
                 return route.fulfill({contentType: 'text/javascript', body: outputFiles[0].text});
@@ -129,7 +148,7 @@ async function verifyAppEntry({secretKey}) {
                     export const auth = getAuth(app), db = getFirestore(app), storage = getStorage(app);
                     export const functions = getFunctions(app, 'europe-west1');
                     export const vaultUnlockFunctions = functions;
-                    connectAuthEmulator(auth, ${JSON.stringify(authBase)}, {disableWarnings: true});
+                    connectAuthEmulator(auth, ${JSON.stringify(origin + '/demo-auth')}, {disableWarnings: true});
                     connectFirestoreEmulator(db, '127.0.0.1', 8080);
                     connectFunctionsEmulator(functions, '127.0.0.1', 5001);
                     export const getMessagingInstance = async () => null;
