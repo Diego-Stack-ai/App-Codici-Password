@@ -183,11 +183,21 @@ test('registration reference is checked in a real Firestore transaction',
             const expectedHistory = await history.get();
             const recoveredFromKit = await unwrapVaultKeyWithSecretKey(nextEnvelope, secretKey, uid);
             assert.equal(await decryptRequiredValue(replacement, recoveredFromKit), 'Synthetic record');
+            const sharingSource = fs.readFileSync(path.resolve(sharedDir, '../core/sharing-identity.js'), 'utf8');
+            const {createSharingIdentity, rewrapSharingIdentity, openSharingIdentity} = await import(moduleUrl(sharingSource));
+            const {publicIdentity, privateEnvelope} = await createSharingIdentity({uid, vaultKeyMaterial: key});
+            const sharingRecord = inventory.doc('sharing-identity');
+            const sharingCiphertext = JSON.stringify(privateEnvelope);
+            await sharingRecord.set({ciphertext: sharingCiphertext, revision: 1});
+            const sharingOptions = {uid, publicIdentity, privateEnvelope, vaultKeyMaterial: key};
+            const beforeSharing = await openSharingIdentity(sharingOptions);
+            const sharingReplacement = JSON.stringify(await rewrapSharingIdentity(sharingOptions, nextKey));
             const attachmentReplacement = await sealAttachment(await openAttachment(attachmentCiphertext, key), nextKey);
             const cutover = (expectedRevision, additionalRecords = []) => cutoverSyntheticVault({
                 db, current, inventory, ownerAnchor, legacyRef, digest, nextEnvelope, expectedHistory,
                 expectedRecords: [{id: record.id, revision: expectedRevision, ciphertext: firstCiphertext, replacement},
                     {id: attachment.id, revision: 1, ciphertext: attachmentCiphertext, replacement: attachmentReplacement},
+                    {id: sharingRecord.id, revision: 1, ciphertext: sharingCiphertext, replacement: sharingReplacement},
                     ...additionalRecords],
             });
             await record.update({revision: 2});
@@ -243,6 +253,16 @@ test('registration reference is checked in a real Firestore transaction',
             assert.equal(unlockedKey, nextKey);
             assert.deepEqual(Buffer.from(await openAttachment(migratedAttachment.ciphertext, unlockedKey)), clearAttachment);
             await assert.rejects(openAttachment(migratedAttachment.ciphertext, key));
+            const migratedSharing = (await sharingRecord.get()).data();
+            assert.equal(migratedSharing.revision, 2);
+            const migratedSharingOptions = {...sharingOptions, privateEnvelope: JSON.parse(migratedSharing.ciphertext)};
+            const afterSharing = await openSharingIdentity({...migratedSharingOptions, vaultKeyMaterial: unlockedKey});
+            assert.equal(afterSharing.keyId, beforeSharing.keyId);
+            const peer = await crypto.webcrypto.subtle.generateKey({name: 'ECDH', namedCurve: 'P-256'}, false, ['deriveBits']);
+            const agreement = {name: 'ECDH', public: peer.publicKey};
+            assert.deepEqual(await crypto.webcrypto.subtle.deriveBits(agreement, afterSharing.privateKey, 256),
+                await crypto.webcrypto.subtle.deriveBits(agreement, beforeSharing.privateKey, 256));
+            await assert.rejects(openSharingIdentity(migratedSharingOptions), /SHARING_IDENTITY_AUTHENTICITY_INVALID/);
             await assert.rejects(unlockVaultForManager({
                 ...unlock,
                 options: {readUnlockState: () => callables.readVaultUnlockState({data: {}})},
