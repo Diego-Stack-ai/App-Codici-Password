@@ -8,6 +8,7 @@ const {createRevocationAwareOnCall} = require('../session-revocation');
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const crypto = require('node:crypto');
+const {File} = require('node:buffer');
 const path = require('node:path');
 const fs = require('node:fs');
 const {initializeApp, deleteApp} = require('firebase-admin/app');
@@ -96,7 +97,7 @@ test('registration reference is checked in a real Firestore transaction',
     {skip: !allowed, timeout: 60000}, async () => {
         const {generateVaultKey, wrapVaultKey, createVaultVerifier} = await import(CRYPTO_UTILS);
         const source = fs.readFileSync(path.resolve(path.dirname(require.resolve('../vault-envelope')), '../Frontend/public/assets/js/modules/core/vault-secret-key.js'), 'utf8');
-        const {deriveVaultAuthKey, generateSecretKey, wrapVaultKeyWithSecretKey, unwrapVaultKeyWithSecretKey, unlockVaultForManager} = await import(`data:text/javascript,${encodeURIComponent(source)}`);
+        const {deriveVaultAuthKey, generateSecretKey, wrapVaultKeyWithSecretKey, unwrapVaultKeyWithSecretKey, unlockVaultForManager} = await import(`data:text/javascript,${encodeURIComponent(source).replaceAll("'", '%27')}`);
         const app = initializeApp({projectId: 'demo-vault-envelope'}, `vault-reference-${crypto.randomUUID()}`);
         const db = getFirestore(app);
         const uid = `synthetic-${crypto.randomUUID()}`;
@@ -145,6 +146,26 @@ test('registration reference is checked in a real Firestore transaction',
             const record = inventory.doc('record');
             const addedRecord = inventory.doc('pending-write');
             const {encrypt, decryptRequiredValue} = await import(CRYPTO_UTILS);
+            const sharedDir = path.resolve(__dirname, '../../Frontend/public/assets/js/modules/shared');
+            const moduleUrl = source => `data:text/javascript,${encodeURIComponent(source)}`;
+            const policyUrl = moduleUrl(fs.readFileSync(path.join(sharedDir, 'attachment-content-policy.mjs'), 'utf8'));
+            const securitySource = fs.readFileSync(path.join(sharedDir, 'attachment-security.js'), 'utf8');
+            const {encryptAttachmentFile, decryptAttachmentBytes} = await import(
+                moduleUrl(securitySource.replace('./attachment-content-policy.mjs', policyUrl))
+            );
+            const attachment = inventory.doc('attachment');
+            const clearAttachment = Buffer.from('Synthetic attachment migrated with Vault records');
+            async function sealAttachment(bytes, material) {
+                const file = new File([bytes], 'synthetic.txt', {type: 'text/plain'});
+                const {blob, metadata} = await encryptAttachmentFile(file, material);
+                return JSON.stringify({bytes: Buffer.from(await blob.arrayBuffer()).toString('base64'), metadata});
+            }
+            function openAttachment(ciphertext, material) {
+                const {bytes, metadata} = JSON.parse(ciphertext);
+                return decryptAttachmentBytes(Uint8Array.from(Buffer.from(bytes, 'base64')).buffer, metadata, material);
+            }
+            const attachmentCiphertext = await sealAttachment(clearAttachment, key);
+            await attachment.set({ciphertext: attachmentCiphertext, revision: 1});
             const firstCiphertext = await encrypt('Synthetic record', key);
             await record.set({ciphertext: firstCiphertext, revision: 1});
             const secretKey = generateSecretKey();
@@ -162,9 +183,12 @@ test('registration reference is checked in a real Firestore transaction',
             const expectedHistory = await history.get();
             const recoveredFromKit = await unwrapVaultKeyWithSecretKey(nextEnvelope, secretKey, uid);
             assert.equal(await decryptRequiredValue(replacement, recoveredFromKit), 'Synthetic record');
+            const attachmentReplacement = await sealAttachment(await openAttachment(attachmentCiphertext, key), nextKey);
             const cutover = (expectedRevision, additionalRecords = []) => cutoverSyntheticVault({
                 db, current, inventory, ownerAnchor, legacyRef, digest, nextEnvelope, expectedHistory,
-                expectedRecords: [{id: record.id, revision: expectedRevision, ciphertext: firstCiphertext, replacement}, ...additionalRecords],
+                expectedRecords: [{id: record.id, revision: expectedRevision, ciphertext: firstCiphertext, replacement},
+                    {id: attachment.id, revision: 1, ciphertext: attachmentCiphertext, replacement: attachmentReplacement},
+                    ...additionalRecords],
             });
             await record.update({revision: 2});
             await assert.rejects(cutover(1), /SYNTHETIC_MIGRATION_CONFLICT/);
@@ -182,6 +206,8 @@ test('registration reference is checked in a real Firestore transaction',
             const addedReplacement = await encrypt(await decryptRequiredValue(addedCiphertext, key), nextKey);
             assert.equal(await decryptRequiredValue(addedReplacement, recoveredFromKit), 'Synthetic concurrent record');
             await cutover(2, [{id: addedRecord.id, revision: 1, ciphertext: addedCiphertext, replacement: addedReplacement}]);
+            const migratedAttachment = (await attachment.get()).data();
+            assert.equal(migratedAttachment.revision, 2);
             const migratedAdditionalRecord = (await addedRecord.get()).data();
             assert.equal(migratedAdditionalRecord.revision, 2);
             assert.equal(await decryptRequiredValue(migratedAdditionalRecord.ciphertext, nextKey), 'Synthetic concurrent record');
@@ -209,7 +235,10 @@ test('registration reference is checked in a real Firestore transaction',
                 accept(material) {accepted++; return material;},
                 unlockLegacy: () => assert.fail('Secret Key unlock entered the legacy path'),
             };
-            assert.equal(await unlockVaultForManager(unlock), nextKey);
+            const unlockedKey = await unlockVaultForManager(unlock);
+            assert.equal(unlockedKey, nextKey);
+            assert.deepEqual(Buffer.from(await openAttachment(migratedAttachment.ciphertext, unlockedKey)), clearAttachment);
+            await assert.rejects(openAttachment(migratedAttachment.ciphertext, key));
             await assert.rejects(unlockVaultForManager({
                 ...unlock,
                 options: {readUnlockState: () => callables.readVaultUnlockState({data: {}})},
