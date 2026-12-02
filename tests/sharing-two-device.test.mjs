@@ -93,3 +93,32 @@ test('proprietario e destinatario usano Vault differenti senza condividere la Va
     recipientEnvelope, ownerKeys.privateKey, 'record-distinct-vaults', 'recipient-1'
   ));
 });
+
+test('una condivisione esistente resta leggibile dopo la migrazione del destinatario a Secret Key', async () => {
+  const sharing = await load('../Frontend/public/assets/js/modules/shared/record-sharing-crypto.js');
+  const vault = await load('../Frontend/public/assets/js/modules/core/vault-secret-key.js');
+  const uid = 'synthetic-recipient';
+  const recordId = 'synthetic-shared-record';
+  const previousKey = 'synthetic-recipient-legacy-vault';
+  const nextKey = Buffer.alloc(32, 13).toString('base64');
+  const identity = await identityApi.createSharingIdentity({uid, vaultKeyMaterial: previousKey});
+  const recipient = await identityApi.openSharingIdentity({...identity, uid, vaultKeyMaterial: previousKey});
+  const recordKey = sharing.generateRecordKey();
+  const payload = {title: 'Record condiviso prima della migrazione'};
+  const [encrypted, grant] = await Promise.all([
+    sharing.encryptRecordPayload(payload, recordKey, recordId),
+    sharing.wrapRecordKeyForRecipient(recordKey, recipient.publicKey, recordId, uid)
+  ]);
+
+  const secretKey = vault.generateSecretKey();
+  const envelope = await vault.wrapVaultKeyWithSecretKey(nextKey, secretKey, uid);
+  const privateEnvelope = await identityApi.rewrapSharingIdentity({...identity, uid, vaultKeyMaterial: previousKey}, nextKey);
+  const recoveredKey = await vault.unwrapVaultKeyWithSecretKey(envelope, secretKey, uid);
+  const migrated = await identityApi.openSharingIdentity({
+    publicIdentity: identity.publicIdentity, privateEnvelope, uid, vaultKeyMaterial: recoveredKey
+  });
+
+  assert.equal(migrated.keyId, recipient.keyId);
+  const sharedKey = await sharing.unwrapRecordKeyForRecipient(grant, migrated.privateKey, recordId, uid);
+  assert.deepEqual(await sharing.decryptRecordPayload(encrypted, sharedKey, recordId), payload);
+});
