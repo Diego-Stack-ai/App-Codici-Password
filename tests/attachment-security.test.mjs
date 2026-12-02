@@ -271,7 +271,18 @@ test('la chiave-file estratta consente la decifratura destinatario senza esporre
 
 test('attachment migration rotates the file key and preserves the recovered bytes', async () => {
   const previousVaultKey = 'synthetic-previous-vault-key';
-  const nextVaultKey = 'synthetic-next-vault-key';
+  const source = await readFile(new URL('../Frontend/public/assets/js/modules/core/vault-secret-key.js', import.meta.url), 'utf8');
+  const {prepareSecretKeyEnrollment, unwrapVaultKeyWithSecretKey} = await import(
+    `data:text/javascript;base64,${Buffer.from(source).toString('base64')}`
+  );
+  const uid = 'synthetic-attachment-owner';
+  const nextVaultKey = Buffer.alloc(32, 7).toString('base64');
+  let kit;
+  const envelope = await prepareSecretKeyEnrollment(nextVaultKey, uid, async value => {
+    kit = value;
+    return value;
+  });
+  const restoredVaultKey = await unwrapVaultKeyWithSecretKey(envelope, kit, uid);
   const clear = new TextEncoder().encode('Synthetic migration attachment');
   const old = await security.encryptAttachmentFile(new File('test.txt', 'text/plain', clear.length, clear), previousVaultKey);
   const oldBytes = await old.blob.arrayBuffer();
@@ -280,7 +291,7 @@ test('attachment migration rotates the file key and preserves the recovered byte
     new File('test.txt', 'text/plain', recovered.byteLength, new Uint8Array(recovered)), nextVaultKey
   );
   const migratedBytes = await migrated.blob.arrayBuffer();
-  const opened = await security.decryptAttachmentBytes(migratedBytes, migrated.metadata, nextVaultKey);
+  const opened = await security.decryptAttachmentBytes(migratedBytes, migrated.metadata, restoredVaultKey);
   assert.deepEqual(new Uint8Array(opened), clear);
 
   const oldFileKey = await security.unwrapAttachmentFileKey(old.metadata, previousVaultKey);
