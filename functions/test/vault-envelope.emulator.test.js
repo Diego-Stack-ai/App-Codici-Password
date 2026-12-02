@@ -146,7 +146,7 @@ test('registration reference is checked in a real Firestore transaction',
             const record = inventory.doc('record');
             const addedRecord = inventory.doc('pending-write');
             const {encrypt, decryptRequiredValue} = await import(CRYPTO_UTILS);
-            const sharedDir = path.resolve(__dirname, '../../Frontend/public/assets/js/modules/shared');
+            const sharedDir = path.resolve(path.dirname(require.resolve('../vault-envelope')), '../Frontend/public/assets/js/modules/shared');
             const moduleUrl = source => `data:text/javascript,${encodeURIComponent(source)}`;
             const policyUrl = moduleUrl(fs.readFileSync(path.join(sharedDir, 'attachment-content-policy.mjs'), 'utf8'));
             const securitySource = fs.readFileSync(path.join(sharedDir, 'attachment-security.js'), 'utf8');
