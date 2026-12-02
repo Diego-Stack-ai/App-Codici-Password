@@ -220,8 +220,7 @@ test('a fresh browser context unlocks the real Vault frame through the Secret Ke
     const f = await fixture({secretKeyMode:true});
     try {
         await assertPrompt(f.page);
-        assert.equal(await f.page.locator('#protocol-input-modal').getByText('Secret Key', {exact:true}).isVisible(), true);
-        await f.page.locator('#protocol-input-modal-input').fill('ABCD-EFGH-IJKL-MNOP-QRST-UVWX-YZ23-4567');
+        await f.page.locator('#protocol-input-modal').getByPlaceholder('Secret Key', {exact:true}).fill('ABCD-EFGH-IJKL-MNOP-QRST-UVWX-YZ23-4567');
         await f.page.locator('#modal-confirm-btn').click();
         await f.page.waitForFunction(() => window.frameOwner.session.state().unlocked);
         assert.deepEqual(f.errors, []);
