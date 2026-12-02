@@ -80,7 +80,7 @@ async function verifyBrowserUnlock({readUnlockState, secretKey, vaultKey}) {
 }
 
 async function verifyAppEntry({secretKey}) {
-    const origin = 'http://vault-emulator-test.localhost';
+    const origin = 'http://127.0.0.1:4188';
     const root = resolve(fileURLToPath(new URL('../Frontend/public/', import.meta.url)));
     const {outputFiles} = await build({bundle: true, write: false, format: 'esm', platform: 'browser',
         stdin: {resolveDir: resolve(root, '../..'), contents: `
@@ -103,11 +103,16 @@ async function verifyAppEntry({secretKey}) {
         await context.route('**/*', async route => {
             const url = new URL(route.request().url());
             if (url.href === functionsBase + '/readVaultUnlockState') {
+                const headers = {'access-control-allow-origin': origin};
+                if (route.request().method() === 'OPTIONS') {
+                    return route.fulfill({status: 204, headers: {...headers,
+                        'access-control-allow-methods': 'POST', 'access-control-allow-headers': 'authorization,content-type'}});
+                }
                 const authorization = route.request().headers().authorization;
                 assert.ok(authorization?.startsWith('Bearer '));
                 const result = await callable('readVaultUnlockState', authorization.slice(7));
                 unlockReads++;
-                return route.fulfill({status: result.status, json: result.status === 200 ? {result: result.result} : {error: result.error}});
+                return route.fulfill({status: result.status, headers, json: result.status === 200 ? {result: result.result} : {error: result.error}});
             }
             if (url.origin === authBase || url.origin === 'http://127.0.0.1:8080') return route.continue();
             if (url.origin !== origin) return route.abort();
