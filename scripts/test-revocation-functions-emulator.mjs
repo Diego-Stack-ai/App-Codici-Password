@@ -114,7 +114,20 @@ async function verifyAppEntry({secretKey}) {
                 unlockReads++;
                 return route.fulfill({status: result.status, headers, json: result.status === 200 ? {result: result.result} : {error: result.error}});
             }
-            if (url.origin === 'http://127.0.0.1:8080') return route.continue();
+            if (url.origin === origin && url.pathname.startsWith('/google.firestore.v1.Firestore/')) {
+                const request = route.request();
+                const endpoint = new URL(url.pathname + url.search, 'http://127.0.0.1:8080');
+                const headers = {};
+                for (const name of ['authorization', 'content-type', 'x-goog-api-client']) {
+                    const value = request.headers()[name];
+                    if (value) headers[name] = value;
+                }
+                const response = await fetch(endpoint, {method: request.method(), headers,
+                    body: request.postDataBuffer() ?? undefined, signal: AbortSignal.timeout(15000)});
+                return route.fulfill({status: response.status,
+                    contentType: response.headers.get('content-type') ?? 'text/plain',
+                    body: Buffer.from(await response.arrayBuffer())});
+            }
             if (url.origin === origin && /^\/(?:identitytoolkit|securetoken)\.googleapis\.com\//.test(url.pathname)) {
                 // Keep browser Auth requests on the fixture origin. The runner
                 // forwards them only to the loopback Auth emulator.
@@ -136,16 +149,18 @@ async function verifyAppEntry({secretKey}) {
             }
             if (url.pathname === '/assets/js/firebase-config.js') {
                 return route.fulfill({contentType: 'text/javascript', body: `
-                    import {initializeApp, getAuth, getFirestore, getFunctions, getStorage,
+                    import {initializeApp, getAuth, initializeFirestore, getFunctions, getStorage,
                         connectAuthEmulator, connectFirestoreEmulator, connectFunctionsEmulator,
                         signInWithEmailAndPassword} from '/assets/js/vendor/firebase-runtime.js';
                     const app = initializeApp({apiKey: 'demo-key', projectId: ${JSON.stringify(project)},
                         storageBucket: ${JSON.stringify(project + '.appspot.com')}});
-                    export const auth = getAuth(app), db = getFirestore(app), storage = getStorage(app);
+                    export const auth = getAuth(app), storage = getStorage(app);
+                    export const db = initializeFirestore(app, {experimentalForceLongPolling: true,
+                        experimentalLongPollingOptions: {timeoutSeconds: 5}});
                     export const functions = getFunctions(app, 'europe-west1');
                     export const vaultUnlockFunctions = functions;
                     connectAuthEmulator(auth, ${JSON.stringify(origin)}, {disableWarnings: true});
-                    connectFirestoreEmulator(db, '127.0.0.1', 8080);
+                    connectFirestoreEmulator(db, '127.0.0.1', 4188);
                     connectFunctionsEmulator(functions, '127.0.0.1', 5001);
                     export const getMessagingInstance = async () => null;
                     export const signInFixture = (email, password) => signInWithEmailAndPassword(auth, email, password);
