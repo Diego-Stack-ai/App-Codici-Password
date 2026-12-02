@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import {createRequire} from 'node:module';
+import {readFile} from 'node:fs/promises';
 
 // PR-B (issue #373): collaudo della revoca globale con le Functions REALI in emulatore
 // (Auth, Firestore, Functions; progetto demo). Avvio:
@@ -52,12 +53,34 @@ async function readOwnProfile(idToken) {
     await response.arrayBuffer();
     return response.status;
 }
+const secretKeyModule = await readFile(new URL('../Frontend/public/assets/js/modules/core/vault-secret-key.js', import.meta.url), 'utf8');
+const {generateSecretKey, wrapVaultKeyWithSecretKey, unlockVaultFromServer} =
+    await import(`data:text/javascript,${encodeURIComponent(secretKeyModule)}`);
+const vaultRef = db.doc(`vaultEnvelopes/${uid}`);
 const revocation = async () => (await db.collection('sessionRevocations').doc(uid).get()).data();
 
 let clientRevoked, clientOther;
 try {
     await auth.createUser({uid, email, password, emailVerified: true});
     await db.doc(`users/${uid}`).set({email, passwordPolicyVersion: 1});
+
+    const secretKey = generateSecretKey();
+    const vaultKey = Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString('base64');
+    const envelope = await wrapVaultKeyWithSecretKey(vaultKey, secretKey, uid);
+    await vaultRef.set({schemaVersion: 1, generation: 1, unlockMode: 'secret-key',
+        secretKeyEnvelopeGeneration: 1, secretKeyEnvelope: envelope});
+    const unlock = idToken => unlockVaultFromServer({
+        uid,
+        async readUnlockState() {
+            const response = await callable('readVaultUnlockState', idToken);
+            if (revokedError(response)) throw new Error('SESSION_REVOKED');
+            assert.equal(response.status, 200);
+            return response.result;
+        },
+        assertCurrent() {},
+        readSecretKey: async () => secretKey,
+        unlockLegacy: () => assert.fail('Secret Key Vault entered legacy unlock'),
+    });
 
     // 1. Prima della revoca: callable protetta raggiungibile (errore di dati, non di sessione), profilo leggibile.
     const first = await signIn();
@@ -66,6 +89,7 @@ try {
     step('prima della revoca la callable protetta non è respinta per sessione', before.error?.status || before.status);
     assert.equal(await readOwnProfile(first.idToken), 200);
     step('prima della revoca il profilo è leggibile');
+    assert.equal(await unlock(first.idToken), vaultKey);
 
     // 2. Due client sintetici dello stesso utente; il primo ha una scrittura in attesa, offline.
     clientRevoked = initializeApp({apiKey: 'demo-key', projectId: project}, 'client-revocato');
@@ -111,6 +135,7 @@ try {
     const after = await callable('applyPrivateQrSelection', first.idToken, {});
     assert.equal(revokedError(after), true, JSON.stringify(after));
     step('callable protetta con token precedente: unauthenticated / session-revoked');
+    await assert.rejects(unlock(first.idToken), /SESSION_REVOKED/);
     assert.equal(await readOwnProfile(first.idToken), 403);
     step('lettura Firestore con token precedente: 403');
 
@@ -138,6 +163,8 @@ try {
     const renewed = await callable('applyPrivateQrSelection', fresh.idToken, {});
     assert.equal(revokedError(renewed), false, JSON.stringify(renewed));
     assert.equal(await readOwnProfile(fresh.idToken), 200);
+    assert.equal(await unlock(fresh.idToken), vaultKey);
+    step('sblocco Secret Key dopo la revoca con un nuovo login');
     step('nuovo login: callable e lettura accettate');
 
     // 9. Un altro client dello stesso utente, aperto dopo la revoca, lavora normalmente.
@@ -154,6 +181,7 @@ try {
     for (const client of [clientRevoked, clientOther]) if (client) await deleteApp(client).catch(() => {});
     await db.recursiveDelete(db.doc(`users/${uid}`)).catch(() => {});
     await db.doc(`sessionRevocations/${uid}`).delete().catch(() => {});
+    await vaultRef.delete().catch(() => {});
     await auth.deleteUser(uid).catch(() => {});
     await deleteAdminApp(admin);
 }
