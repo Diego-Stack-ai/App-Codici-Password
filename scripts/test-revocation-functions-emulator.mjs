@@ -115,16 +115,12 @@ async function verifyAppEntry({secretKey}) {
                 return route.fulfill({status: result.status, headers, json: result.status === 200 ? {result: result.result} : {error: result.error}});
             }
             if (url.origin === 'http://127.0.0.1:8080') return route.continue();
-            if (url.origin === origin && url.pathname.startsWith('/demo-auth/')) {
+            if (url.origin === origin && /^\/(?:identitytoolkit|securetoken)\.googleapis\.com\//.test(url.pathname)) {
                 // Keep browser Auth requests on the fixture origin. The runner
                 // forwards them only to the loopback Auth emulator.
                 const request = route.request();
-                const path = url.pathname.slice('/demo-auth'.length);
-                if (!/^\/(?:identitytoolkit|securetoken)\.googleapis\.com\//.test(path)) {
-                    return route.abort();
-                }
                 const endpoint = new URL(authBase);
-                endpoint.pathname = path;
+                endpoint.pathname = url.pathname;
                 endpoint.search = url.search;
                 const response = await fetch(endpoint, {
                     method: request.method(),
@@ -148,7 +144,7 @@ async function verifyAppEntry({secretKey}) {
                     export const auth = getAuth(app), db = getFirestore(app), storage = getStorage(app);
                     export const functions = getFunctions(app, 'europe-west1');
                     export const vaultUnlockFunctions = functions;
-                    connectAuthEmulator(auth, ${JSON.stringify(origin + '/demo-auth')}, {disableWarnings: true});
+                    connectAuthEmulator(auth, ${JSON.stringify(origin)}, {disableWarnings: true});
                     connectFirestoreEmulator(db, '127.0.0.1', 8080);
                     connectFunctionsEmulator(functions, '127.0.0.1', 5001);
                     export const getMessagingInstance = async () => null;
