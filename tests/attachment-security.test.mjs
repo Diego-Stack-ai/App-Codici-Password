@@ -301,4 +301,37 @@ test('attachment migration rotates the file key and preserves the recovered byte
     oldFileKey.fill(0);
   }
   assert.deepEqual(new Uint8Array(await security.decryptAttachmentBytes(oldBytes, old.metadata, previousVaultKey)), clear);
+
+  const asChunked = async (bytes, key, binding) => {
+    const payloads = [];
+    const result = await chunkedSecurity.encryptAttachmentFileInChunks(
+      new File('video.mp4', 'video/mp4', bytes.length, bytes), key, {
+        binding, chunkSize: 7,
+        async onChunk(chunk) {
+          payloads[chunk.index] = new Uint8Array(await chunk.blob.arrayBuffer());
+          return {storagePath: 'users/synthetic/video/' + binding + '/' + chunk.index + '.bin'};
+        },
+      }
+    );
+    return {result, payloads};
+  };
+  const openChunks = async ({result, payloads}, key) => {
+    const parts = [];
+    for (const chunk of result.chunks) {
+      parts.push(Buffer.from(await chunkedSecurity.decryptAttachmentChunkBytesWithFileKey(
+        payloads[chunk.index], result.metadata, chunk, key
+      )));
+    }
+    return Buffer.concat(parts);
+  };
+  const previous = await asChunked(clear, previousVaultKey, 'generation-one');
+  const previousFileKey = await security.unwrapAttachmentFileKey(previous.result.metadata, previousVaultKey);
+  try {
+    const staged = await asChunked(await openChunks(previous, previousFileKey), nextVaultKey, 'generation-two');
+    const recoveredFileKey = await security.unwrapAttachmentFileKey(staged.result.metadata, restoredVaultKey);
+    try {
+      assert.deepEqual(await openChunks(staged, recoveredFileKey), Buffer.from(clear));
+      await assert.rejects(openChunks(staged, previousFileKey));
+    } finally {recoveredFileKey.fill(0);}
+  } finally {previousFileKey.fill(0);}
 });
