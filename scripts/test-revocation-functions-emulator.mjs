@@ -162,8 +162,28 @@ async function verifyAppEntry({secretKey}) {
             const {signInFixture} = await import('/assets/js/firebase-config.js?v=1.2.301');
             await signInFixture(email, password);
         }, {email, password});
+        const startup = [];
+        const record = message => {
+            if (startup.length < 24) startup.push(message);
+        };
+        const assetName = url => {
+            const {origin: requestOrigin, pathname} = new URL(url);
+            if (requestOrigin !== origin) return requestOrigin;
+            if (pathname.startsWith('/assets/') || /^\/[a-z_]+\.html$/.test(pathname)) return pathname;
+            return '(fixture request)';
+        };
+        page.on('pageerror', error => record(`Page error: ${error.message.replaceAll(email, '[test account]')}`));
+        page.on('requestfailed', request => record(`Request failed: ${assetName(request.url())} ${request.failure()?.errorText}`));
+        page.on('response', response => {
+            if (response.status() >= 400) record(`HTTP ${response.status()}: ${assetName(response.url())}`);
+        });
         await page.goto(origin + '/app.html?route=/home_page.html');
-        await page.getByPlaceholder('Secret Key', {exact: true}).fill(secretKey, {timeout: 20000});
+        try {
+            await page.getByPlaceholder('Secret Key', {exact: true}).fill(secretKey, {timeout: 20000});
+        } catch (error) {
+            assert.fail(`Secret Key prompt missing at ${assetName(page.url())}; unlock reads: ${unlockReads}. ` +
+                `Startup: ${startup.join(' | ') || 'no browser errors'}. ${error.name}`);
+        }
         await page.locator('#modal-confirm-btn').click();
         await page.locator('#protocol-input-modal.active').waitFor({state: 'hidden'});
         await page.waitForFunction(() => {
