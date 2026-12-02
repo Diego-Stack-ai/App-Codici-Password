@@ -29,21 +29,29 @@ export async function createSharingIdentity({uid, vaultKeyMaterial, createdAt = 
         crypto.subtle.exportKey('jwk', pair.publicKey), crypto.subtle.exportKey('jwk', pair.privateKey)
     ]);
     const keyId = await publicKeyId(publicJwk);
-    const salt = crypto.getRandomValues(new Uint8Array(32));
-    const iv = crypto.getRandomValues(new Uint8Array(12));
-    const aad = encoder.encode(`CodiciPassword:sharing-identity:v1:${uid}:${keyId}`);
-    const ciphertext = await crypto.subtle.encrypt(
-        {name: 'AES-GCM', iv, additionalData: aad},
-        await deriveWrappingKey(vaultKeyMaterial, salt, ['encrypt']),
-        encoder.encode(JSON.stringify(privateJwk))
-    );
+    const privateEnvelope = await sealSharingPrivateJwk({uid, keyId, createdAt}, privateJwk, vaultKeyMaterial);
     return {
         publicIdentity: {schemaVersion: 1, agreement: 'ECDH-P256', uid, keyId, publicJwk, createdAt},
-        privateEnvelope: {schemaVersion: 1, cipher: 'HKDF-SHA256+A256GCM', uid, keyId, salt: toBase64(salt), iv: toBase64(iv), ciphertext: toBase64(ciphertext), createdAt}
+        privateEnvelope
     };
 }
 
-export async function openSharingIdentity({publicIdentity, privateEnvelope, uid, vaultKeyMaterial}) {
+async function sealSharingPrivateJwk({uid, keyId, createdAt}, privateJwk, vaultKeyMaterial) {
+    const salt = crypto.getRandomValues(new Uint8Array(32));
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    const additionalData = encoder.encode(`CodiciPassword:sharing-identity:v1:${uid}:${keyId}`);
+    const clear = encoder.encode(JSON.stringify(privateJwk));
+    try {
+        const ciphertext = await crypto.subtle.encrypt({name: 'AES-GCM', iv, additionalData},
+            await deriveWrappingKey(vaultKeyMaterial, salt, ['encrypt']), clear);
+        return {schemaVersion: 1, cipher: 'HKDF-SHA256+A256GCM', uid, keyId, salt: toBase64(salt),
+            iv: toBase64(iv), ciphertext: toBase64(ciphertext), createdAt};
+    } finally {
+        clear.fill(0);
+    }
+}
+
+async function readSharingPrivateJwk({publicIdentity, privateEnvelope, uid, vaultKeyMaterial}) {
     if (publicIdentity?.schemaVersion !== 1 || privateEnvelope?.schemaVersion !== 1 ||
         publicIdentity.uid !== uid || privateEnvelope.uid !== uid ||
         publicIdentity.keyId !== privateEnvelope.keyId ||
@@ -62,11 +70,25 @@ export async function openSharingIdentity({publicIdentity, privateEnvelope, uid,
     } catch {
         throw new Error('SHARING_IDENTITY_AUTHENTICITY_INVALID');
     }
+    return privateJwk;
+}
+
+export async function openSharingIdentity(options) {
+    const {publicIdentity} = options;
+    const privateJwk = await readSharingPrivateJwk(options);
     const [publicKey, privateKey] = await Promise.all([
         crypto.subtle.importKey('jwk', publicIdentity.publicJwk, {name: 'ECDH', namedCurve: 'P-256'}, false, []),
         crypto.subtle.importKey('jwk', privateJwk, {name: 'ECDH', namedCurve: 'P-256'}, false, ['deriveBits'])
     ]);
     return {keyId: publicIdentity.keyId, publicKey, privateKey};
+}
+
+export async function rewrapSharingIdentity(options, nextVaultKeyMaterial) {
+    const privateJwk = await readSharingPrivateJwk(options);
+    if (['kty', 'crv', 'x', 'y'].some(field => privateJwk?.[field] !== options.publicIdentity.publicJwk[field])) {
+        throw new Error('SHARING_IDENTITY_MISMATCH');
+    }
+    return sealSharingPrivateJwk(options.privateEnvelope, privateJwk, nextVaultKeyMaterial);
 }
 
 export function assertIdentityUpdate(currentIdentity, candidateIdentity) {

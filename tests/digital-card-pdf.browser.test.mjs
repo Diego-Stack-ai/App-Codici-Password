@@ -288,3 +288,91 @@ test('logout, account change and leaving the page remove the panel and the prepa
 });
 
 test('the collaudo made no external requests', () => {assert.deepEqual(externalRequests, []);});
+
+test('Vault recovery kit confirms and unlocks a record in a fresh browser context', async () => {
+    const {context, tab, errors} = await open({phone: true});
+    const dir = await mkdtemp(path.join(tmpdir(), 'vault-kit-browser-'));
+    try {
+        await tab.setContent(`<dialog aria-label="Vault recovery kit">
+            <p data-secret-key-kit></p>
+            <button type="button" data-secret-key-download data-error-message="PDF unavailable">Download</button>
+            <p role="status" data-secret-key-pdf-status></p>
+            <button type="button" data-secret-key-continue>Continue</button>
+            <button type="button" data-secret-key-cancel>Cancel</button>
+            <form><label>Secret Key <input type="password"></label>
+                <button type="button" data-secret-key-show aria-pressed="false">Show</button>
+                <button type="submit">Confirm</button>
+            </form>
+        </dialog>`);
+        await tab.evaluate(async () => {
+            const {enrollWithSecretKeyKit} = await import('/assets/js/modules/core/vault-secret-key-kit-dialog.js');
+            const vaultKey = btoa(String.fromCharCode(...new Uint8Array(32).fill(7)));
+            window.kitResult = enrollWithSecretKeyKit({vaultKey, uid: 'synthetic-user', dialog: document.querySelector('dialog')});
+        });
+        const [download] = await Promise.all([
+            tab.waitForEvent('download'),
+            tab.getByRole('button', {name: 'Download'}).click()
+        ]);
+        assert.equal(download.suggestedFilename(), 'kit-recupero-vault.pdf');
+        const file = path.join(dir, 'kit.pdf');
+        await download.saveAs(file);
+        const bytes = await readFile(file);
+        assert.equal((await PDFDocument.load(bytes)).getPageCount(), 1);
+        // The fixed kit uses a standard PDF font and literal ASCII text operators.
+        const groupedKey = bytes.toString('ascii').match(/\(([A-Z2-7]{4}(?:-[A-Z2-7]{4}){7})\)\s+Tj/)?.[1];
+        assert.ok(groupedKey, 'downloaded kit contains a formatted synthetic key');
+
+        await tab.getByRole('button', {name: 'Continue'}).click();
+        assert.equal(await tab.locator('[data-secret-key-kit]').textContent(), '');
+        assert.equal(await tab.locator('[data-secret-key-download]').isVisible(), false);
+        await tab.getByLabel('Secret Key', {exact: true}).fill(groupedKey);
+        await tab.getByRole('button', {name: 'Confirm'}).click();
+        const savedVault = await tab.evaluate(async () => {
+            const {encrypt} = await import('/assets/js/modules/core/crypto-utils.js');
+            const vaultKey = btoa(String.fromCharCode(...new Uint8Array(32).fill(7)));
+            return {envelope: await window.kitResult, record: await encrypt('Synthetic vault record', vaultKey)};
+        });
+        assert.equal(savedVault.envelope.type, 'vault-secret-key-envelope');
+        assert.equal(await tab.locator('dialog input').inputValue(), '');
+        assert.deepEqual(errors, []);
+        await context.close();
+
+        const fresh = await open({phone: true});
+        try {
+            const recovered = await fresh.tab.evaluate(async ({savedVault, groupedKey}) => {
+                const {unlockVaultFromServer} = await import('/assets/js/modules/core/vault-secret-key.js');
+                const {decryptRequiredValue} = await import('/assets/js/modules/core/crypto-utils.js');
+                const uid = 'synthetic-user';
+                const state = {uid, mode: 'secret-key', generation: 1, envelopeGeneration: 1, envelope: savedVault.envelope};
+                let legacyCalls = 0;
+                let revoked = false;
+                let secretPrompts = 0;
+                const options = {
+                    uid,
+                    assertCurrent() {if (revoked) throw new Error('SESSION_REVOKED');},
+                    readUnlockState: async () => state,
+                    unlockLegacy: async () => {legacyCalls++;}
+                };
+                const wrongKey = (groupedKey[0] === 'A' ? 'B' : 'A') + groupedKey.slice(1);
+                const wrongRejected = await unlockVaultFromServer({...options, readSecretKey: async () => wrongKey})
+                    .then(() => false, () => true);
+                const key = await unlockVaultFromServer({...options, readSecretKey: async () => groupedKey});
+                const revokedDuringRead = await unlockVaultFromServer({
+                    ...options,
+                    readUnlockState: async () => {revoked = true; return state;},
+                    readSecretKey: async () => {secretPrompts++; return groupedKey;}
+                }).then(() => false, error => error.message === 'SESSION_REVOKED');
+                return {wrongRejected, revokedDuringRead, secretPrompts, legacyCalls,
+                    value: await decryptRequiredValue(savedVault.record, key)};
+            }, {savedVault, groupedKey});
+            assert.deepEqual(recovered, {wrongRejected: true, revokedDuringRead: true, secretPrompts: 0, legacyCalls: 0,
+                value: 'Synthetic vault record'});
+            assert.deepEqual(fresh.errors, []);
+        } finally {
+            await fresh.context.close();
+        }
+    } finally {
+        await context.close();
+        await rm(dir, {recursive: true, force: true});
+    }
+});

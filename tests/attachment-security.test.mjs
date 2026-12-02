@@ -268,3 +268,70 @@ test('la chiave-file estratta consente la decifratura destinatario senza esporre
   }
   await assert.rejects(security.unwrapAttachmentFileKey(encrypted.metadata, 'vault-estranea'));
 });
+
+test('attachment migration rotates the file key and preserves the recovered bytes', async () => {
+  const previousVaultKey = 'synthetic-previous-vault-key';
+  const source = await readFile(new URL('../Frontend/public/assets/js/modules/core/vault-secret-key.js', import.meta.url), 'utf8');
+  const {prepareSecretKeyEnrollment, unwrapVaultKeyWithSecretKey} = await import(
+    `data:text/javascript;base64,${Buffer.from(source).toString('base64')}`
+  );
+  const uid = 'synthetic-attachment-owner';
+  const nextVaultKey = Buffer.alloc(32, 7).toString('base64');
+  let kit;
+  const envelope = await prepareSecretKeyEnrollment(nextVaultKey, uid, async value => {
+    kit = value;
+    return value;
+  });
+  const restoredVaultKey = await unwrapVaultKeyWithSecretKey(envelope, kit, uid);
+  const clear = new TextEncoder().encode('Synthetic migration attachment');
+  const old = await security.encryptAttachmentFile(new File('test.txt', 'text/plain', clear.length, clear), previousVaultKey);
+  const oldBytes = await old.blob.arrayBuffer();
+  const recovered = await security.decryptAttachmentBytes(oldBytes, old.metadata, previousVaultKey);
+  const migrated = await security.encryptAttachmentFile(
+    new File('test.txt', 'text/plain', recovered.byteLength, new Uint8Array(recovered)), nextVaultKey
+  );
+  const migratedBytes = await migrated.blob.arrayBuffer();
+  const opened = await security.decryptAttachmentBytes(migratedBytes, migrated.metadata, restoredVaultKey);
+  assert.deepEqual(new Uint8Array(opened), clear);
+
+  const oldFileKey = await security.unwrapAttachmentFileKey(old.metadata, previousVaultKey);
+  try {
+    await assert.rejects(security.decryptAttachmentBytesWithFileKey(migratedBytes, migrated.metadata, oldFileKey));
+  } finally {
+    oldFileKey.fill(0);
+  }
+  assert.deepEqual(new Uint8Array(await security.decryptAttachmentBytes(oldBytes, old.metadata, previousVaultKey)), clear);
+
+  const asChunked = async (bytes, key, binding) => {
+    const payloads = [];
+    const result = await chunkedSecurity.encryptAttachmentFileInChunks(
+      new File('video.mp4', 'video/mp4', bytes.length, bytes), key, {
+        binding, chunkSize: 7,
+        async onChunk(chunk) {
+          payloads[chunk.index] = new Uint8Array(await chunk.blob.arrayBuffer());
+          return {storagePath: 'users/synthetic/video/' + binding + '/' + chunk.index + '.bin'};
+        },
+      }
+    );
+    return {result, payloads};
+  };
+  const openChunks = async ({result, payloads}, key) => {
+    const parts = [];
+    for (const chunk of result.chunks) {
+      parts.push(Buffer.from(await chunkedSecurity.decryptAttachmentChunkBytesWithFileKey(
+        payloads[chunk.index], result.metadata, chunk, key
+      )));
+    }
+    return Buffer.concat(parts);
+  };
+  const previous = await asChunked(clear, previousVaultKey, 'generation-one');
+  const previousFileKey = await security.unwrapAttachmentFileKey(previous.result.metadata, previousVaultKey);
+  try {
+    const staged = await asChunked(await openChunks(previous, previousFileKey), nextVaultKey, 'generation-two');
+    const recoveredFileKey = await security.unwrapAttachmentFileKey(staged.result.metadata, restoredVaultKey);
+    try {
+      assert.deepEqual(await openChunks(staged, recoveredFileKey), Buffer.from(clear));
+      await assert.rejects(openChunks(staged, previousFileKey));
+    } finally {recoveredFileKey.fill(0);}
+  } finally {previousFileKey.fill(0);}
+});

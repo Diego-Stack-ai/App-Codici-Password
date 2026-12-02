@@ -14,6 +14,7 @@ const {
   unwrapVaultKey,
   encrypt,
   decrypt,
+  decryptRequiredValue,
   createVaultKeyring,
 } = await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`);
 
@@ -33,6 +34,18 @@ test('legacy 100000-iteration format remains readable with CPVK2 fallback',async
   const fixture=Buffer.concat([salt,iv,cipher]).toString('base64');
   assert.equal(await decrypt(fixture,password),plain);
   assert.equal(await decrypt(fixture,createVaultKeyring('synthetic-new-key',password)),plain);
+
+  const uid = 'synthetic-legacy-user';
+  const nextKey = Buffer.alloc(32, 9).toString('base64');
+  const oldKeyring = createVaultKeyring(Buffer.alloc(32, 7).toString('base64'), password);
+  const upgraded = await encrypt(await decryptRequiredValue(fixture, oldKeyring), nextKey);
+  assert.ok(upgraded.startsWith('CPFE2.'));
+
+  const secret = generateSecretKey();
+  const envelope = await wrapVaultKeyWithSecretKey(nextKey, secret, uid);
+  const recovered = await unwrapVaultKeyWithSecretKey(envelope, secret, uid);
+  assert.equal(await decryptRequiredValue(upgraded, recovered), plain);
+  await assert.rejects(decryptRequiredValue(upgraded, oldKeyring), /Dato non leggibile/);
 });
 
 test('runtime CPFE2 legge il formato corrente e scrive nuove cifrature CPFE2',async()=>{
@@ -131,4 +144,185 @@ test('il verifier v2 respinge password errata, manomissione e costo KDF ridotto'
   const tampered = {...verifier, ciphertext: `${verifier.ciphertext.slice(0, -2)}AA`};
   assert.equal(await verifyVaultVerifier(tampered, MARKER, 'MasterPassword!123456'), false);
   assert.equal(await verifyVaultVerifier({...verifier, iterations: 100000}, MARKER, 'MasterPassword!123456'), false);
+});
+
+const secretKeySource = await readFile(
+  new URL('../Frontend/public/assets/js/modules/core/vault-secret-key.js', import.meta.url),
+  'utf8',
+);
+const {unlockVaultForManager, unlockVaultFromServer, resolveVaultUnlockMaterial, deriveVaultAuthKey, generateSecretKey, formatSecretKey, normalizeSecretKey, wrapVaultKeyWithSecretKey, unwrapVaultKeyWithSecretKey, prepareSecretKeyEnrollment} = await import(
+  `data:text/javascript;base64,${Buffer.from(secretKeySource).toString('base64')}`
+);
+
+test('Secret Key format round-trips generated and pasted keys', () => {
+  const key = generateSecretKey();
+  assert.match(key, /^[A-Z2-7]{32}$/);
+  const formatted = formatSecretKey(key);
+  assert.match(formatted, /^[A-Z2-7]{4}(?:-[A-Z2-7]{4}){7}$/);
+  assert.equal(normalizeSecretKey(formatted.replaceAll('-', ' ')), key);
+  assert.equal(normalizeSecretKey(formatted), key);
+});
+
+test('Secret Key rejects invalid characters and lengths', () => {
+  const key = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+  for (const invalid of [null, key.slice(1), key + 'A', key.toLowerCase(), key.replace('2', '0'), key + '\n']) {
+    assert.throws(() => normalizeSecretKey(invalid), /SECRET_KEY_INVALID/);
+  }
+});
+
+test('Vault proof uses only the canonical primary key and binds the account', async () => {
+  const {hkdfSync} = await import('node:crypto');
+  const primary = Buffer.alloc(32, 7);
+  const encoded = primary.toString('base64');
+  const legacy = Buffer.alloc(32, 8).toString('base64');
+  const uid = 'synthetic-user';
+  const expected = Buffer.from(
+    hkdfSync('sha256', primary, uid, 'CodiciPassword:vault-auth:v1', 32),
+  ).toString('base64url');
+
+  assert.equal(await deriveVaultAuthKey(encoded, uid), expected);
+  assert.equal(await deriveVaultAuthKey(createVaultKeyring(encoded, legacy), uid), expected);
+  assert.notEqual(await deriveVaultAuthKey(encoded, 'another-user'), expected);
+  await assert.rejects(deriveVaultAuthKey(createVaultKeyring(null, legacy), uid), /SECRET_KEY_ENVELOPE_INVALID/);
+});
+
+test('Secret Key envelope unlocks only for the matching account and key', async () => {
+  const secret = generateSecretKey();
+  const uid = 'synthetic-user';
+  const vaultKey = Buffer.alloc(32, 7).toString('base64');
+  const envelope = await wrapVaultKeyWithSecretKey(vaultKey, secret, uid);
+  assert.equal(await unwrapVaultKeyWithSecretKey(envelope, formatSecretKey(secret), uid), vaultKey);
+  const wrongSecret = (secret[0] === 'A' ? 'B' : 'A') + secret.slice(1);
+  await assert.rejects(unwrapVaultKeyWithSecretKey(envelope, wrongSecret, uid));
+  await assert.rejects(unwrapVaultKeyWithSecretKey(envelope, secret, 'different-user'));
+  const wrappedKey = (envelope.wrappedKey[0] === 'A' ? 'B' : 'A') + envelope.wrappedKey.slice(1);
+  await assert.rejects(unwrapVaultKeyWithSecretKey({...envelope, wrappedKey}, secret, uid));
+  await assert.rejects(unwrapVaultKeyWithSecretKey({...envelope, version: 2}, secret, uid));
+});
+
+test('Secret Key enrollment returns an envelope only after a correct kit entry', async () => {
+  const uid = 'synthetic-user';
+  const vaultKey = Buffer.alloc(32, 7).toString('base64');
+  let savedKit;
+  const envelope = await prepareSecretKeyEnrollment(vaultKey, uid, async kit => {
+    savedKit = kit;
+    return kit.replaceAll('-', ' ');
+  });
+  assert.equal(await unwrapVaultKeyWithSecretKey(envelope, savedKit, uid), vaultKey);
+  assert.equal(await prepareSecretKeyEnrollment(vaultKey, uid, async () => null), null);
+  await assert.rejects(prepareSecretKeyEnrollment(vaultKey, uid, async kit => {
+    return (kit[0] === 'A' ? 'B' : 'A') + kit.slice(1);
+  }));
+});
+
+test('Master-to-Secret-Key rotation recovers the migrated record without the old data key', async () => {
+  const uid = 'synthetic-migration-user';
+  const master = 'Synthetic migration Master only';
+  const previousKey = Buffer.alloc(32, 7).toString('base64');
+  const nextKey = Buffer.alloc(32, 8).toString('base64');
+  const previousEnvelope = await wrapVaultKey(previousKey, master);
+  const oldRecord = await encrypt('Synthetic migration record', previousKey);
+
+  const unwrappedPrevious = await unwrapVaultKey(previousEnvelope, master);
+  const plaintext = await decryptRequiredValue(oldRecord, unwrappedPrevious);
+  const migratedRecord = await encrypt(plaintext, nextKey);
+  let savedKit;
+  const nextEnvelope = await prepareSecretKeyEnrollment(nextKey, uid, async kit => {
+    savedKit = kit;
+    return kit;
+  });
+
+  const recovered = await unwrapVaultKeyWithSecretKey(nextEnvelope, savedKit, uid);
+  assert.equal(await decryptRequiredValue(migratedRecord, recovered), 'Synthetic migration record');
+  await assert.rejects(decryptRequiredValue(migratedRecord, unwrappedPrevious), /Dato non leggibile/);
+  assert.equal(await decryptRequiredValue(oldRecord, unwrappedPrevious), 'Synthetic migration record');
+});
+
+test('unlock selection never falls back to Master for incomplete migrated state', async () => {
+  const uid = 'synthetic-user';
+  const secret = generateSecretKey();
+  const key = Buffer.alloc(32, 7).toString('base64');
+  const envelope = await wrapVaultKeyWithSecretKey(key, secret, uid);
+  const state = {uid, mode: 'secret-key', generation: 2, envelopeGeneration: 2, envelope};
+  let legacyCalls = 0;
+  let stillCurrent = true;
+  const options = {uid, state, readSecretKey: async () => secret,
+    unlockLegacy: async () => {legacyCalls++; return 'legacy';},
+    assertCurrent() {if (!stillCurrent) throw new Error('SESSION_CHANGED');}};
+  assert.equal(await resolveVaultUnlockMaterial(options), key);
+  for (const invalid of [null, {...state, envelope: null}, {...state, envelopeGeneration: 1}, {...state, uid: 'other-user'}]) {
+    await assert.rejects(resolveVaultUnlockMaterial({...options, state: invalid}), /VAULT_UNLOCK_STATE_INVALID/);
+  }
+  await assert.rejects(resolveVaultUnlockMaterial({...options, readSecretKey: async () => {
+    stillCurrent = false;
+    return secret;
+  }}), /SESSION_CHANGED/);
+  assert.equal(legacyCalls, 0);
+  stillCurrent = true;
+  assert.equal(await resolveVaultUnlockMaterial({...options, state: {uid, mode: 'legacy'}}), 'legacy');
+  assert.equal(legacyCalls, 1);
+});
+
+test('server unlock stops before either prompt if the session changes during the read', async () => {
+  const uid = 'synthetic-user';
+  let current = true;
+  await assert.rejects(unlockVaultFromServer({
+    uid,
+    async readUnlockState() {
+      current = false;
+      return {uid, mode: 'legacy'};
+    },
+    readSecretKey: async () => assert.fail('Secret Key prompt after session change'),
+    unlockLegacy: async () => assert.fail('Master prompt after session change'),
+    assertCurrent() {
+      if (!current) throw new Error('SESSION_CHANGED');
+    }
+  }), /SESSION_CHANGED/);
+});
+
+test('the manager accepts recovered key material only for an active Secret Key session', async () => {
+  const uid = 'synthetic-manager-user';
+  const secret = generateSecretKey();
+  const key = Buffer.alloc(32, 6).toString('base64');
+  const envelope = await wrapVaultKeyWithSecretKey(key, secret, uid);
+  const state = {uid, mode: 'secret-key', generation: 2, envelopeGeneration: 2, envelope};
+  let current = true;
+  let accepted = 0;
+  const callbacks = {
+    uid,
+    options: {readUnlockState: async () => state},
+    assertCurrent() {if (!current) throw new Error('SESSION_CHANGED');},
+    showInputModal: async () => formatSecretKey(secret),
+    accept(material) {accepted++; return material;},
+    unlockLegacy: () => assert.fail('Secret Key unlock entered the legacy path'),
+  };
+  assert.equal(await unlockVaultForManager(callbacks), key);
+  await assert.rejects(unlockVaultForManager({...callbacks, showInputModal: async () => {
+    current = false;
+    return secret;
+  }}), /SESSION_CHANGED/);
+  assert.equal(accepted, 1);
+});
+
+test('rewrapping a sharing identity preserves ECDH with an existing peer', async () => {
+  const source = await readFile(
+    new URL('../Frontend/public/assets/js/modules/core/sharing-identity.js', import.meta.url),
+    'utf8',
+  );
+  const {createSharingIdentity, openSharingIdentity, rewrapSharingIdentity} = await import(
+    `data:text/javascript;base64,${Buffer.from(source).toString('base64')}`
+  );
+  const uid = 'synthetic-sharing-user';
+  const vaultKeyMaterial = Buffer.alloc(32, 3).toString('base64');
+  const nextVaultKeyMaterial = Buffer.alloc(32, 4).toString('base64');
+  const identity = await createSharingIdentity({uid, vaultKeyMaterial});
+  const options = {...identity, uid, vaultKeyMaterial};
+  const previous = await openSharingIdentity(options);
+  const privateEnvelope = await rewrapSharingIdentity(options, nextVaultKeyMaterial);
+  const migrated = await openSharingIdentity({...options, privateEnvelope, vaultKeyMaterial: nextVaultKeyMaterial});
+  assert.equal(migrated.keyId, previous.keyId);
+  const peer = await crypto.subtle.generateKey({name: 'ECDH', namedCurve: 'P-256'}, false, ['deriveBits']);
+  const exchange = key => crypto.subtle.deriveBits({name: 'ECDH', public: peer.publicKey}, key, 256);
+  assert.deepEqual(await exchange(migrated.privateKey), await exchange(previous.privateKey));
+  await assert.rejects(openSharingIdentity({...options, privateEnvelope}), /SHARING_IDENTITY_AUTHENTICITY_INVALID/);
 });

@@ -39,7 +39,6 @@ function assertCurrentSession(uid, generation, signal) {
         throw error;
     }
 }
-const updateGlobalState = () => {};
 
 const STORAGE_PREFIX = 'codex_vault_secret_';
 
@@ -54,8 +53,6 @@ function purgeDeprecatedVaultSecrets(uid = null) {
 
 purgeDeprecatedVaultSecrets();
 
-
-// --- VAULT VERIFIER ---
 const VERIFIER_STORAGE_PREFIX = 'codex_vault_verifier_';
 const VERIFIER_MARKER = 'APP_CODICI_PASSWORD_VAULT_VERIFIER_V1';
 const ENVELOPE_STORAGE_PREFIX = 'codex_vault_envelope_';
@@ -193,7 +190,7 @@ async function migrateLegacyVault(candidatePassword, uid) {
         throw new Error('NETWORK_REQUIRED_FOR_SECURITY_SYNC');
     }
 }
-// ----------------------
+
 
 function getStorageKey(uid) {
     return uid ? `${STORAGE_PREFIX}${uid}` : null;
@@ -201,10 +198,8 @@ function getStorageKey(uid) {
 
 function _clearSessionStorage() {
     clearVaultSession();
-    updateGlobalState();
 }
 
-// FIX 4: Cleanup centralizzato su logout / cambio UID
 let _currentUid = null;
 onAuthStateChanged(auth, (user) => {
     if (!user) {
@@ -226,12 +221,10 @@ export function softLock() {
     _vaultKeyMaterial = null; _frameFencePermit = null;
     _clearSessionStorage();
     globalThis.dispatchEvent?.(new Event('vault-session-locked'));
-    updateGlobalState();
 }
 
 export function isAutoUnlockActive() {
     if (_vaultAutoUnlock && _vaultKeyMaterial) {
-        updateGlobalState();
         return true;
     }
     const uid = auth.currentUser?.uid;
@@ -319,8 +312,8 @@ export async function ensureVaultKeyMaterial(options = {}) {
         finally {if (_unlockPromise === frameOperation) _unlockPromise = null;}
     }
     if (_vaultKeyMaterial && !isVaultUnlocked()) softLock();
-    if (_vaultKeyMaterial && !forceReload) return _vaultKeyMaterial;
-    if (_unlockPromise && !forceReload) return _unlockPromise;
+    if (_vaultKeyMaterial && !forceReload && !options.readUnlockState) return _vaultKeyMaterial;
+    if (_unlockPromise && !forceReload && !options.readUnlockState) return _unlockPromise;
 
     const operation = ensureVaultKeyMaterialInternal(options);
     _unlockPromise = operation;
@@ -356,11 +349,18 @@ async function ensureVaultKeyMaterialInternal(options = {}) {
     const promptImmediately = typeof options === 'object' && options.promptImmediately === true;
     const allowBiometricForReload = typeof options === 'object' && options.allowBiometricForReload === true;
 
-    if (_vaultKeyMaterial && !forceReload) return _vaultKeyMaterial;
+    if (_vaultKeyMaterial && !forceReload && !options.readUnlockState) return _vaultKeyMaterial;
 
     const uid = auth.currentUser?.uid;
     const assertCurrent = () => assertCurrentSession(uid, generation, options.signal);
     assertCurrent();
+    if (options.readUnlockState) {
+        const {unlockVaultForManager} = await import('./vault-secret-key.js');
+        return unlockVaultForManager({uid, assertCurrent, showInputModal, options, accept(material) {
+            _isSoftLocked = _vaultAutoUnlock = false;
+            return _vaultKeyMaterial = material;
+        }, unlockLegacy: () => ensureVaultKeyMaterialInternal({...options, readUnlockState: null})});
+    }
     if (!forceReload && uid) {
         const sessionKey = await restoreVaultSession(uid);
         assertCurrent();
@@ -368,7 +368,6 @@ async function ensureVaultKeyMaterialInternal(options = {}) {
             _vaultKeyMaterial = sessionKey;
             _isSoftLocked = false;
             _vaultAutoUnlock = true;
-            updateGlobalState();
             return _vaultKeyMaterial;
         }
     }
@@ -380,7 +379,6 @@ async function ensureVaultKeyMaterialInternal(options = {}) {
             _vaultKeyMaterial = recovered;
             await saveVaultSession(_vaultKeyMaterial, uid);
             assertCurrent();
-            updateGlobalState();
             return _vaultKeyMaterial;
         }
     }
@@ -452,7 +450,6 @@ async function ensureVaultKeyMaterialInternal(options = {}) {
         _vaultAutoUnlock = true;
         await saveVaultSession(_vaultKeyMaterial, uid);
         assertCurrent();
-        updateGlobalState();
 
         showToast("Vault sbloccata correttamente!", "success");
         return _vaultKeyMaterial;
@@ -483,7 +480,6 @@ export async function resetVault() {
             syncFailed = true;
         }
     }
-    updateGlobalState();
     showToast("Accesso biometrico rimosso. La Vault richiederà la Master Password.", "info");
     setTimeout(() => window.location.reload(), 1500);
     return !syncFailed;
@@ -515,8 +511,7 @@ async function tryBiometricUnlock({signal} = {}) {
         assertCurrent();
         const secret = await decryptVaultSecret(data.encryptedVaultKey || data.encryptedMasterKey, data.iv, aesKey);
         assertCurrent();
-        
-        // VERIFY WITH VAULT VERIFIER
+
         if (data.version === 2) {
             showToast('Accesso Biometrico Confermato', 'success');
             return secret;
@@ -574,8 +569,7 @@ export async function enableBiometricUnlock(pass) {
         if (!user) throw new Error("Utente non loggato");
 
         const setup = await setupWebAuthnPrf(user.uid, user.email);
-        
-        // FIX 3: Evitare doppio prompt
+
         const prfOutput = setup.prfOutput || await getPrfOutput(setup.credentialId, setup.prfSalt, setup.rpId);
         
         const hkdfSalt = generateHkdfSalt();
@@ -597,8 +591,7 @@ export async function enableBiometricUnlock(pass) {
 
         const scopedKey = getStorageKey(user.uid);
         localStorage.setItem(scopedKey, JSON.stringify(container));
-        
-        // Aggiorna impostazione su Firebase
+
         await updateDoc(doc(db, "users", user.uid), { settings_biometric: true });
 
         showToast("Biometria PRF configurata localmente in modo sicuro", "success");
@@ -677,10 +670,8 @@ export function clearSession({notifyFrame = true} = {}) {
     _isSoftLocked = false;
     _clearSessionStorage();
     globalThis.dispatchEvent?.(new Event('vault-session-locked'));
-    updateGlobalState();
 }
 
-updateGlobalState();
 // Alias di compatibilità: i moduli esistenti migreranno gradualmente al nome canonico.
 export const ensureMasterKey = ensureVaultKeyMaterial;
 export { encrypt, decrypt };

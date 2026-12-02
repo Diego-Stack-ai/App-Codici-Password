@@ -6,7 +6,7 @@ const crypto = require('crypto');
 const {
     HISTORY_LIMIT, VaultEnvelopeError, validEnvelope, validVerifier, canonicalJson, envelopeDigest, authHashOf, sameHash,
     registerVaultAuth, initializeVaultEnvelope, replaceVaultEnvelope, readVaultEnvelopeHistory, restoreVaultEnvelope,
-    createVaultEnvelopeCallables, resolveVaultAuthContest
+    createVaultEnvelopeCallables, readVaultUnlockState, resolveVaultAuthContest
 } = require('../vault-envelope');
 const {recoveryCodeHash} = require('../recovery-security');
 
@@ -206,6 +206,11 @@ test('initializeVaultEnvelope: solo account senza busta, solo chiave casuale, co
     assert.equal(db.docs.get(envelopePath).origin, 'initialized');
     await rejects(initializeVaultEnvelope(request({...data, operationId: opId(7)}), {db, FieldValue, now}), 'failed-precondition', 'ALREADY_INITIALIZED');
     await rejects(initializeVaultEnvelope(request({...data, operationId: opId(8)}), {db: legacyDb(), FieldValue, now}), 'failed-precondition', 'LEGACY_ENVELOPE_EXISTS');
+    const verifierOnly = memoryDb({[legacyPath]: {verifier: verifier(1)}});
+    await rejects(initializeVaultEnvelope(request(data), {db: verifierOnly, FieldValue, now}),
+        'failed-precondition', 'LEGACY_VERIFIER_EXISTS');
+    assert.deepEqual(verifierOnly.docs.get(legacyPath), {verifier: verifier(1)});
+    assert.equal(verifierOnly.docs.has(envelopePath), false);
 });
 
 test('replaceVaultEnvelope: senza la prova giusta la sessione di login non cambia la busta', async () => {
@@ -325,7 +330,7 @@ test('createVaultEnvelopeCallables: App Check, regione, codici stabili e nessun 
     console.error = (...args) => errors.push(args.join(' '));
     try {
         const callables = createVaultEnvelopeCallables({onCall, HttpsError, getFirestore, FieldValue, now});
-        assert.deepEqual(Object.keys(callables).sort(), ['initializeVaultEnvelope', 'readVaultEnvelopeHistory', 'registerVaultAuth', 'replaceVaultEnvelope',
+        assert.deepEqual(Object.keys(callables).sort(), ['initializeVaultEnvelope', 'readVaultEnvelopeHistory', 'readVaultUnlockState', 'registerVaultAuth', 'replaceVaultEnvelope',
             'resolveVaultAuthContest', 'restoreVaultEnvelope']);
         assert.ok(registered.every(options => options.enforceAppCheck === true && options.region === 'europe-west1'));
         await assert.rejects(callables.registerVaultAuth(request({operationId: opId(60), authKey: authKey(1), envelopeDigest: 'f'.repeat(64)})),
@@ -464,4 +469,57 @@ test('busta di recupero: una sostituzione ordinaria non la cambia', async () => 
         expectedGeneration: 1, reason: 'master-change'}), {db, FieldValue, now});
     assert.deepEqual(db.docs.get(`${envelopePath}/anchor/owner`).envelope, envelope(1));
     assert.equal(db.docs.get(`${envelopePath}/anchor/owner`).generation, 1);
+});
+
+test('registration callable requires the independently provisioned envelope and key reference', async () => {
+    class HttpsError extends Error {
+        constructor(code, message, details) {super(message); this.code = code; this.details = details;}
+    }
+    const db = legacyDb();
+    const callable = createVaultEnvelopeCallables({
+        onCall: (_options, handler) => handler, HttpsError, getFirestore: () => db, FieldValue, now
+    }).registerVaultAuth;
+    const digest = envelopeDigest(envelope(1));
+    const data = {operationId: opId(240), authKey: authKey(1), envelopeDigest: digest};
+    await assert.rejects(callable(request(data)), {code: 'failed-precondition', message: 'VAULT_REGISTRATION_REFERENCE_REQUIRED'});
+    assert.equal(db.docs.has(envelopePath), false);
+
+    db.docs.set(`vaultRegistrationReferences/${UID}`, {
+        schemaVersion: 1, authHash: authHashOf(authKey(1)), envelopeDigest: digest, verifierDigest: envelopeDigest(verifier(1))
+    });
+    await assert.rejects(callable(request({...data, authKey: authKey(2)})),
+        {code: 'permission-denied', message: 'VAULT_REGISTRATION_REFERENCE_MISMATCH'});
+    db.docs.set(legacyPath, {vaultKeyEnvelope: envelope(1), verifier: verifier(2)});
+    await assert.rejects(callable(request(data)), {code: 'permission-denied', message: 'VAULT_REGISTRATION_REFERENCE_MISMATCH'});
+    assert.equal(db.docs.has(envelopePath), false);
+
+    db.docs.set(legacyPath, {vaultKeyEnvelope: envelope(1), verifier: verifier(1)});
+    assert.deepEqual(await callable(request(data)), {generation: 1, alreadyRegistered: false});
+    assert.deepEqual(db.docs.get(`${envelopePath}/anchor/owner`).envelope, envelope(1));
+});
+
+test('unlock state only returns a complete envelope for the authenticated account and generation', async () => {
+    const uid = UID;
+    let state;
+    const db = {collection(name) {
+        assert.equal(name, 'vaultEnvelopes');
+        return {doc(id) {
+            assert.equal(id, uid);
+            return {get: async () => ({exists: Boolean(state), data: () => state})};
+        }};
+    }};
+    const read = () => readVaultUnlockState({auth: {uid}, data: {uid: 'other-user'}}, {db});
+    await rejects(readVaultUnlockState({}, {db}), 'unauthenticated', 'AUTH_REQUIRED');
+    await rejects(read(), 'failed-precondition', 'VAULT_UNLOCK_STATE_INVALID');
+    state = {schemaVersion: 1, generation: 1, unlockMode: 'legacy', envelope: envelope(1), verifier: verifier(1)};
+    assert.deepEqual(await read(), {uid, mode: 'legacy'});
+
+    const secretEnvelope = {version: 1, type: 'vault-secret-key-envelope',
+        salt: Buffer.alloc(16, 1).toString('base64'), iv: Buffer.alloc(12, 2).toString('base64'),
+        wrappedKey: Buffer.alloc(48, 3).toString('base64')};
+    state = {schemaVersion: 1, generation: 2, unlockMode: 'secret-key',
+        secretKeyEnvelopeGeneration: 1, secretKeyEnvelope: secretEnvelope, authHash: 'never returned'};
+    await rejects(read(), 'failed-precondition', 'VAULT_UNLOCK_STATE_INVALID');
+    state.secretKeyEnvelopeGeneration = 2;
+    assert.deepEqual(await read(), {uid, mode: 'secret-key', generation: 2, envelopeGeneration: 2, envelope: secretEnvelope});
 });

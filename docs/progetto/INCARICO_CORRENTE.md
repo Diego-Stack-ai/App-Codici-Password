@@ -1,5 +1,24 @@
 # Incarico corrente
 
+## Secret Key — transizione Vault dopo PR-A1
+
+Diego ha affidato a Codex l'esecuzione e il collaudo sintetico della fase successiva. Base `master` `7cb8143a`, PR-A1 #389 integrata. [Issue #373](https://github.com/Diego-Stack-ai/App-Codici-Password/issues/373).
+
+Prima dell'attivazione, la registrazione di un account esistente richiede una prova legata a un riferimento preesistente, verificabile indipendentemente da Firebase Auth e protetto da scritture dei client precedenti. Il digest della busta in `settings/security` controlla la versione letta. La provenienza richiede un riferimento separato. Un pin lato server acquisito dalla stessa posizione durante la registrazione eredita i limiti di quella posizione.
+
+- Stabilire la fonte attendibile prima di collegare la registrazione. Se manca o diverge, lasciare il profilo nel percorso precedente e considerarlo non pronto.
+- Verificare insieme prova, versione autorevole e generazione nell'operazione che modifica lo stato. Conservare il percorso precedente finché il titolare ha verificato apertura e recupero.
+- Collaudare con account sintetici la registrazione valida, la divergenza della copia legacy, l'assenza del riferimento, i tentativi concorrenti e la ripresa dopo interruzione. Verificare che il solo login con TOTP sia insufficiente.
+- Per D3, includere la busta fissata in `anchor/owner` tra le copie protette dalla Master da sostituire o rimuovere dopo la verifica della Secret Key. Applicare la verifica anche al percorso di recupero.
+
+Il controllo server della bozza legge `vaultRegistrationReferences/{uid}`, fuori dai percorsi scrivibili dai client secondo le Rules correnti. Il riferimento lega l'impronta della prova, il digest della busta e quello del verificatore. In collaudo viene predisposto con dati sintetici. Per un account esistente rimane da verificare una fonte di provenienza indipendente. Un backup selezionato dal client o la copia legacy corrente, da soli, non autorizzano la predisposizione.
+
+### Integrazione dello sblocco
+
+Il contenitore della Vault decide il percorso, anche per le pagine nella cornice. La scelta avviene prima del ripristino di sessioni e materiale biometrico esistenti. Per un account migrato, il client usa solo la busta della nuova generazione letta dal percorso server autorevole. Una busta assente, una lettura fallita o una generazione divergente lasciano la Vault chiusa finché non è disponibile il percorso corretto. Per un account identificato esplicitamente come legacy resta il flusso Master. I grant di sessione e le copie locali devono essere legati alla generazione, così il materiale della generazione precedente non può riattivare la Vault dopo la migrazione. Finché il server non pubblica lo stato autorevole e il nuovo sblocco non è collaudato, i moduli Secret Key restano nel banco sintetico.
+
+Perimetro corrente: ramo Codex, PR in bozza e verifiche con soli dati sintetici. Merge, deploy e attività su dati reali seguono autorizzazioni distinte.
+
 <a id="busta-vault-a1-2026-12-01"></a>
 
 ## Secret Key, PR-A1 — busta della Vault lato server, solo preparazione

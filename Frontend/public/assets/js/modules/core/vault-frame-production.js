@@ -1,6 +1,6 @@
 import {emitFrameDiagnostic} from '../../frame-navigation.js';
 import {createProductionFrameAdmission} from './vault-frame-admission.js';
-import {doc, onSnapshot} from '/assets/js/vendor/firebase-runtime.js';
+import {doc, httpsCallable, onSnapshot} from '/assets/js/vendor/firebase-runtime.js';
 import {APP_VERSION} from '../../app-env.js';
 import {auth, db} from '../../firebase-config.js?v=1.2.301';
 import {authSessionFence} from '../../auth-session-fence.js';
@@ -10,7 +10,10 @@ import {installFramePushNavigation} from './vault-frame-push.mjs';
 
 
 let mounted = null, mountGeneration = 0;
-export async function startVaultFrame({user, securityManager, fenceTicket}) {
+export async function startVaultFrame({user, securityManager, fenceTicket, unlockFunctions}) {
+  const readUnlockState = unlockFunctions
+    ? async () => (await httpsCallable(unlockFunctions, 'readVaultUnlockState')()).data
+    : undefined;
   mounted?.dispose();
   const generation = ++mountGeneration;
   mounted = null;
@@ -44,7 +47,7 @@ export async function startVaultFrame({user, securityManager, fenceTicket}) {
         if (uid !== user.uid || !await valid({uid, epoch}) || signal.aborted) throw Error('FRAME_AUTH_DENIED');
         const cancel = () => securityManager.clearSession();
         signal.addEventListener('abort', cancel, {once: true});
-        try {return await securityManager.ensureVaultKeyMaterial({signal});}
+        try {return await securityManager.ensureVaultKeyMaterial({signal, readUnlockState});}
         finally {signal.removeEventListener('abort', cancel);}
       } finally {showUnlockProgress(false);}
     },
@@ -54,7 +57,7 @@ export async function startVaultFrame({user, securityManager, fenceTicket}) {
       signal.addEventListener('abort', cancel, {once: true});
       try {
         await securityManager.ensureVaultKeyMaterial({forceReload: true, promptImmediately: true,
-          allowBiometricForReload: purpose === 'backup-export', signal});
+          allowBiometricForReload: purpose === 'backup-export', signal, readUnlockState});
         return !signal.aborted && await valid({uid: user.uid, epoch}) && !signal.aborted;
       } finally {signal.removeEventListener('abort', cancel);}
     }, clearMaterial: () => {if (generation === mountGeneration) securityManager.clearSession();},

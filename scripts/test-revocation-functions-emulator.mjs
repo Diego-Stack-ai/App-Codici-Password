@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import {createRequire} from 'node:module';
+import {readFile} from 'node:fs/promises';
+import {resolve, sep} from 'node:path';
+import {fileURLToPath} from 'node:url';
+import {chromium} from 'playwright';
+import {build} from 'esbuild';
 
 // PR-B (issue #373): collaudo della revoca globale con le Functions REALI in emulatore
 // (Auth, Firestore, Functions; progetto demo). Avvio:
@@ -28,6 +33,186 @@ const results = [];
 const step = (name, value) => {results.push(name); console.log(`ok - ${name}${value === undefined ? '' : ` (${value})`}`);};
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
+
+async function verifyBrowserUnlock({readUnlockState, secretKey, vaultKey}) {
+    const origin = 'http://vault-emulator-test.localhost';
+    const root = resolve(fileURLToPath(new URL('../Frontend/public/', import.meta.url)));
+    const browser = await chromium.launch({channel: 'chrome', headless: true});
+    try {
+        const context = await browser.newContext({serviceWorkers: 'block'});
+        await context.exposeFunction('readDemoUnlockState', readUnlockState);
+        await context.route('**/*', async route => {
+            const url = new URL(route.request().url());
+            if (url.origin !== origin) return route.abort();
+            if (url.pathname === '/') {
+                return route.fulfill({contentType: 'text/html', body: `<!doctype html>
+                    <link rel="stylesheet" href="/assets/css/core.css">
+                    <link rel="stylesheet" href="/assets/css/core_ui.css">
+                    <script type="module" src="/demo.mjs"></script>
+                    <body></body>`});
+            }
+            if (url.pathname === '/demo.mjs') {
+                return route.fulfill({contentType: 'text/javascript', body: `
+                    import {showInputModal} from '/assets/js/ui-core-v129.js';
+                    import {unlockVaultForManager} from '/assets/js/modules/core/vault-secret-key.js';
+                    window.demoUnlock = unlockVaultForManager({
+                        uid: ${JSON.stringify(uid)}, showInputModal,
+                        options: {readUnlockState: window.readDemoUnlockState},
+                        assertCurrent() {},
+                        accept: key => key,
+                        unlockLegacy() { throw new Error('LEGACY_UNLOCK_UNEXPECTED'); }
+                    });
+                `});
+            }
+            const asset = resolve(root, '.' + url.pathname);
+            if (!asset.startsWith(root + sep + 'assets' + sep)) return route.abort();
+            const contentType = url.pathname.endsWith('.css') ? 'text/css' : 'text/javascript';
+            return route.fulfill({contentType, body: await readFile(asset)});
+        });
+        const page = await context.newPage();
+        await page.goto(origin);
+        await page.getByPlaceholder('Secret Key', {exact: true}).fill(secretKey, {timeout: 10000});
+        await page.locator('#modal-confirm-btn').click({timeout: 10000});
+        assert.equal(await page.evaluate(() => window.demoUnlock), vaultKey);
+    } finally {
+        await browser.close();
+    }
+}
+
+async function verifyAppEntry({secretKey}) {
+    const origin = 'http://127.0.0.1:4188';
+    const root = resolve(fileURLToPath(new URL('../Frontend/public/', import.meta.url)));
+    const {outputFiles} = await build({bundle: true, write: false, format: 'esm', platform: 'browser',
+        stdin: {resolveDir: resolve(root, '../..'), contents: `
+            export * from 'firebase/app';
+            export * from 'firebase/auth';
+            export * from 'firebase/firestore';
+            export * from 'firebase/functions';
+            export * from 'firebase/storage';
+            export * from 'firebase/messaging';
+            export * from 'firebase/app-check';
+        `}});
+    const policy = db.doc('vaultFramePolicy/current');
+    const previousPolicy = await policy.get();
+    await policy.set({schemaVersion: 2, version: 2, enabled: true});
+    let browser;
+    try {
+        browser = await chromium.launch({channel: 'chrome', headless: true});
+        const context = await browser.newContext({serviceWorkers: 'block'});
+        let unlockReads = 0;
+        await context.route('**/*', async route => {
+            const url = new URL(route.request().url());
+            if (url.href === functionsBase + '/readVaultUnlockState') {
+                const headers = {'access-control-allow-origin': origin};
+                if (route.request().method() === 'OPTIONS') {
+                    return route.fulfill({status: 204, headers: {...headers,
+                        'access-control-allow-methods': 'POST', 'access-control-allow-headers': 'authorization,content-type'}});
+                }
+                const authorization = route.request().headers().authorization;
+                assert.ok(authorization?.startsWith('Bearer '));
+                const result = await callable('readVaultUnlockState', authorization.slice(7));
+                unlockReads++;
+                return route.fulfill({status: result.status, headers, json: result.status === 200 ? {result: result.result} : {error: result.error}});
+            }
+            if (url.origin === origin && url.pathname.startsWith('/google.firestore.v1.Firestore/')) {
+                const request = route.request();
+                const endpoint = new URL(url.pathname + url.search, 'http://127.0.0.1:8080');
+                const headers = {};
+                for (const name of ['authorization', 'content-type', 'x-goog-api-client']) {
+                    const value = request.headers()[name];
+                    if (value) headers[name] = value;
+                }
+                const response = await fetch(endpoint, {method: request.method(), headers,
+                    body: request.postDataBuffer() ?? undefined, signal: AbortSignal.timeout(15000)});
+                return route.fulfill({status: response.status,
+                    contentType: response.headers.get('content-type') ?? 'text/plain',
+                    body: Buffer.from(await response.arrayBuffer())});
+            }
+            if (url.origin === origin && /^\/(?:identitytoolkit|securetoken)\.googleapis\.com\//.test(url.pathname)) {
+                // Keep browser Auth requests on the fixture origin. The runner
+                // forwards them only to the loopback Auth emulator.
+                const request = route.request();
+                const endpoint = new URL(authBase);
+                endpoint.pathname = url.pathname;
+                endpoint.search = url.search;
+                const response = await fetch(endpoint, {
+                    method: request.method(),
+                    headers: {'content-type': request.headers()['content-type'] ?? 'application/json'},
+                    body: request.postDataBuffer() ?? undefined
+                });
+                return route.fulfill({status: response.status, contentType: 'application/json',
+                    body: await response.text()});
+            }
+            if (url.origin !== origin) return route.abort();
+            if (url.pathname === '/assets/js/vendor/firebase-runtime.js') {
+                return route.fulfill({contentType: 'text/javascript', body: outputFiles[0].text});
+            }
+            if (url.pathname === '/assets/js/firebase-config.js') {
+                return route.fulfill({contentType: 'text/javascript', body: `
+                    import {initializeApp, getAuth, initializeFirestore, getFunctions, getStorage,
+                        connectAuthEmulator, connectFirestoreEmulator, connectFunctionsEmulator,
+                        signInWithEmailAndPassword} from '/assets/js/vendor/firebase-runtime.js';
+                    const app = initializeApp({apiKey: 'demo-key', projectId: ${JSON.stringify(project)},
+                        storageBucket: ${JSON.stringify(project + '.appspot.com')}});
+                    export const auth = getAuth(app), storage = getStorage(app);
+                    export const db = initializeFirestore(app, {experimentalForceLongPolling: true,
+                        experimentalLongPollingOptions: {timeoutSeconds: 5}});
+                    export const functions = getFunctions(app, 'europe-west1');
+                    export const vaultUnlockFunctions = functions;
+                    connectAuthEmulator(auth, ${JSON.stringify(origin)}, {disableWarnings: true});
+                    connectFirestoreEmulator(db, '127.0.0.1', 4188);
+                    connectFunctionsEmulator(functions, '127.0.0.1', 5001);
+                    export const getMessagingInstance = async () => null;
+                    export const signInFixture = (email, password) => signInWithEmailAndPassword(auth, email, password);
+                `});
+            }
+            if (url.pathname === '/signin-fixture') return route.fulfill({contentType: 'text/html', body: '<!doctype html>'});
+            const asset = resolve(root, '.' + url.pathname);
+            if (!asset.startsWith(root + sep)) return route.abort();
+            return route.fulfill({path: asset});
+        });
+        const page = await context.newPage();
+        await page.goto(origin + '/signin-fixture');
+        await page.evaluate(async ({email, password}) => {
+            const {signInFixture} = await import('/assets/js/firebase-config.js?v=1.2.301');
+            await signInFixture(email, password);
+        }, {email, password});
+        const startup = [];
+        const record = message => {
+            if (startup.length < 24) startup.push(message);
+        };
+        const assetName = url => {
+            const {origin: requestOrigin, pathname} = new URL(url);
+            if (requestOrigin !== origin) return requestOrigin;
+            if (pathname.startsWith('/assets/') || /^\/[a-z_]+\.html$/.test(pathname)) return pathname;
+            return '(fixture request)';
+        };
+        page.on('pageerror', error => record(`Page error: ${error.message.replaceAll(email, '[test account]')}`));
+        page.on('requestfailed', request => record(`Request failed: ${assetName(request.url())} ${request.failure()?.errorText}`));
+        page.on('response', response => {
+            if (response.status() >= 400) record(`HTTP ${response.status()}: ${assetName(response.url())}`);
+        });
+        await page.goto(origin + '/app.html?route=/home_page.html');
+        try {
+            await page.getByPlaceholder('Secret Key', {exact: true}).fill(secretKey, {timeout: 20000});
+        } catch (error) {
+            assert.fail(`Secret Key prompt missing at ${assetName(page.url())}; unlock reads: ${unlockReads}. ` +
+                `Startup: ${startup.join(' | ') || 'no browser errors'}. ${error.name}`);
+        }
+        await page.locator('#modal-confirm-btn').click();
+        await page.locator('#protocol-input-modal.active').waitFor({state: 'hidden'});
+        await page.waitForFunction(() => {
+            const frame = document.querySelector('#vault-frame');
+            return frame?.style.visibility === 'visible' && !frame.inert;
+        }, undefined, {timeout: 20000});
+        assert.ok(unlockReads > 0);
+    } finally {
+        await browser?.close();
+        if (previousPolicy.exists) await policy.set(previousPolicy.data());
+        else await policy.delete();
+    }
+}
+
 async function signIn() {
     const response = await fetch(`${authBase}/identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=demo-key`, {
         method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify({email, password, returnSecureToken: true})});
@@ -52,12 +237,35 @@ async function readOwnProfile(idToken) {
     await response.arrayBuffer();
     return response.status;
 }
+const secretKeyModule = await readFile(new URL('../Frontend/public/assets/js/modules/core/vault-secret-key.js', import.meta.url), 'utf8');
+const {generateSecretKey, wrapVaultKeyWithSecretKey, unlockVaultFromServer} =
+    await import(`data:text/javascript,${encodeURIComponent(secretKeyModule)}`);
+const vaultRef = db.doc(`vaultEnvelopes/${uid}`);
 const revocation = async () => (await db.collection('sessionRevocations').doc(uid).get()).data();
 
 let clientRevoked, clientOther;
 try {
     await auth.createUser({uid, email, password, emailVerified: true});
     await db.doc(`users/${uid}`).set({email, passwordPolicyVersion: 1});
+
+    const secretKey = generateSecretKey();
+    const vaultKey = Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString('base64');
+    const envelope = await wrapVaultKeyWithSecretKey(vaultKey, secretKey, uid);
+    await vaultRef.set({schemaVersion: 1, generation: 1, unlockMode: 'secret-key',
+        secretKeyEnvelopeGeneration: 1, secretKeyEnvelope: envelope});
+    async function readUnlockState(idToken) {
+        const response = await callable('readVaultUnlockState', idToken);
+        if (revokedError(response)) throw new Error('SESSION_REVOKED');
+        assert.equal(response.status, 200);
+        return response.result;
+    }
+    const unlock = idToken => unlockVaultFromServer({
+        uid,
+        readUnlockState: () => readUnlockState(idToken),
+        assertCurrent() {},
+        readSecretKey: async () => secretKey,
+        unlockLegacy: () => assert.fail('Secret Key Vault entered legacy unlock'),
+    });
 
     // 1. Prima della revoca: callable protetta raggiungibile (errore di dati, non di sessione), profilo leggibile.
     const first = await signIn();
@@ -66,6 +274,7 @@ try {
     step('prima della revoca la callable protetta non è respinta per sessione', before.error?.status || before.status);
     assert.equal(await readOwnProfile(first.idToken), 200);
     step('prima della revoca il profilo è leggibile');
+    assert.equal(await unlock(first.idToken), vaultKey);
 
     // 2. Due client sintetici dello stesso utente; il primo ha una scrittura in attesa, offline.
     clientRevoked = initializeApp({apiKey: 'demo-key', projectId: project}, 'client-revocato');
@@ -111,6 +320,7 @@ try {
     const after = await callable('applyPrivateQrSelection', first.idToken, {});
     assert.equal(revokedError(after), true, JSON.stringify(after));
     step('callable protetta con token precedente: unauthenticated / session-revoked');
+    await assert.rejects(unlock(first.idToken), /SESSION_REVOKED/);
     assert.equal(await readOwnProfile(first.idToken), 403);
     step('lettura Firestore con token precedente: 403');
 
@@ -138,6 +348,13 @@ try {
     const renewed = await callable('applyPrivateQrSelection', fresh.idToken, {});
     assert.equal(revokedError(renewed), false, JSON.stringify(renewed));
     assert.equal(await readOwnProfile(fresh.idToken), 200);
+    assert.equal(await unlock(fresh.idToken), vaultKey);
+    await verifyBrowserUnlock({readUnlockState: () => readUnlockState(fresh.idToken), secretKey, vaultKey});
+    step('sblocco Secret Key dal dialogo del browser dopo la revoca e un nuovo login');
+    await db.doc(`users/${uid}`).set({passwordPolicyVersion: 1,
+        settings: {language: 'it', firstConfiguration: {version: 1, completed: true}}}, {merge: true});
+    await verifyAppEntry({secretKey});
+    step('sblocco Secret Key da app.html con Firebase in emulatore');
     step('nuovo login: callable e lettura accettate');
 
     // 9. Un altro client dello stesso utente, aperto dopo la revoca, lavora normalmente.
@@ -154,6 +371,7 @@ try {
     for (const client of [clientRevoked, clientOther]) if (client) await deleteApp(client).catch(() => {});
     await db.recursiveDelete(db.doc(`users/${uid}`)).catch(() => {});
     await db.doc(`sessionRevocations/${uid}`).delete().catch(() => {});
+    await vaultRef.delete().catch(() => {});
     await auth.deleteUser(uid).catch(() => {});
     await deleteAdminApp(admin);
 }
