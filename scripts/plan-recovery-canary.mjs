@@ -32,10 +32,12 @@ export function verifyRecoveryCanaryWorkflow(source) {
     // Revoca globale (#373): revokeAllSessions resta escluso dal censimento e ha uno scope proprio.
     const hasRevoke = input?.options?.includes('revoke-all-sessions');
     assert.ok(!hasFrameRules || hasMfaResponse, 'Frame Rules requires the complete current workflow contract');
+    const hasPurge = input?.options?.includes('purge-archived-account');
+    assert.ok(!hasPurge || hasRevoke);
     assert.ok(!hasRevoke || hasFrameRules, 'revokeAllSessions scope requires the complete current workflow contract');
     assert.deepEqual(input?.options, ['hosting', 'recovery-prerequisites-disabled',
         ...(hasMfaResponse ? ['mfa-recovery-response'] : []), ...(hasFrameRules ? ['vault-frame-rules'] : []),
-        ...(hasRevoke ? ['revoke-all-sessions'] : [])]);
+        ...(hasRevoke ? ['revoke-all-sessions'] : []), ...(hasPurge ? ['purge-archived-account'] : [])]);
     assert.equal(input.type, 'choice'); assert.equal(input.default, 'hosting'); assert.equal(input.required, true);
     const deploy = workflow.jobs?.deploy;
     assert.equal(deploy.if, "github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master'");
@@ -49,13 +51,8 @@ export function verifyRecoveryCanaryWorkflow(source) {
     const manual = uniqueStep(workflow.jobs?.validate, 'Verify manual release source');
     assert.equal(manual.if, "github.event_name == 'workflow_dispatch'");
     assert.equal(manual.env?.RELEASE_SCOPE, "${{ inputs.release_scope || 'hosting' }}");
-    assert.match(manual.run, hasRevoke
-        ? /case "\$RELEASE_SCOPE" in hosting\|recovery-prerequisites-disabled\|mfa-recovery-response\|vault-frame-rules\|revoke-all-sessions\) ;; \*\) exit 1 ;; esac/
-        : hasFrameRules
-        ? /case "\$RELEASE_SCOPE" in hosting\|recovery-prerequisites-disabled\|mfa-recovery-response\|vault-frame-rules\) ;; \*\) exit 1 ;; esac/
-        : hasMfaResponse
-        ? /case "\$RELEASE_SCOPE" in hosting\|recovery-prerequisites-disabled\|mfa-recovery-response\) ;; \*\) exit 1 ;; esac/
-        : /case "\$RELEASE_SCOPE" in hosting\|recovery-prerequisites-disabled\) ;; \*\) exit 1 ;; esac/);
+    const allowedScopes = input.options.join('|');
+    assert.ok(manual.run.split('\n').includes(`case "$RELEASE_SCOPE" in ${allowedScopes}) ;; *) exit 1 ;; esac`));
     assert.match(manual.run, /test "\$GITHUB_REF" = "refs\/heads\/master"/);
     assert.match(manual.run, /test "\$GITHUB_SHA" = "\$remote_master"/);
     const backend = uniqueStep(deploy, 'Recheck master and deploy disabled recovery prerequisites only');
@@ -70,7 +67,7 @@ export function verifyRecoveryCanaryWorkflow(source) {
     assert.equal(manifest.if, hasMfaResponse ? "inputs.release_scope == 'hosting'" : "inputs.release_scope != 'recovery-prerequisites-disabled'");
     if (hasMfaResponse) assert.equal(mfa.if, "inputs.release_scope == 'mfa-recovery-response'");
     assert.equal(install.if, hasRevoke
-        ? "inputs.release_scope == 'recovery-prerequisites-disabled' || inputs.release_scope == 'mfa-recovery-response' || inputs.release_scope == 'revoke-all-sessions'"
+        ? "inputs.release_scope == 'recovery-prerequisites-disabled' || inputs.release_scope == 'mfa-recovery-response' || inputs.release_scope == 'revoke-all-sessions'" + (hasPurge ? " || inputs.release_scope == 'purge-archived-account'" : '')
         : hasMfaResponse
         ? "inputs.release_scope == 'recovery-prerequisites-disabled' || inputs.release_scope == 'mfa-recovery-response'"
         : "inputs.release_scope == 'recovery-prerequisites-disabled'");
@@ -93,23 +90,28 @@ export function verifyRecoveryCanaryWorkflow(source) {
         'node scripts/build-vault-account-backend.mjs --check',
         'node node_modules/firebase-tools/lib/bin/firebase.js deploy --project appcodici-password --only functions:recoverMfaWithCode --non-interactive --token "$FIREBASE_TOKEN"'
     ]);
-    const revokeName = 'Recheck master and deploy revokeAllSessions only';
-    const revokes = deploy.steps.filter(step => step.name === revokeName);
-    assert.equal(revokes.length, hasRevoke ? 1 : 0);
-    if (hasRevoke) {
-        const revoke = revokes[0];
-        assert.equal(revoke.if, "inputs.release_scope == 'revoke-all-sessions'");
-        assert.equal(revoke.shell, 'bash');
-        assert.deepEqual(revoke.env, {FIREBASE_TOKEN: '${{ secrets.FIREBASE_TOKEN }}'});
-        assert.deepEqual(revoke.run.trim().split(/\r?\n/).map(line => line.trim()), [
-            'set -euo pipefail',
-            'remote_master="$(git ls-remote origin refs/heads/master | cut -f1)"',
-            'test -n "$remote_master"',
-            'test "$GITHUB_SHA" = "$remote_master"',
-            'node scripts/plan-recovery-canary.mjs --check',
-            'node scripts/build-vault-account-backend.mjs --check',
-            'node node_modules/firebase-tools/lib/bin/firebase.js deploy --project appcodici-password --only functions:revokeAllSessions --non-interactive --token "$FIREBASE_TOKEN"'
-        ]);
+    for (const [enabled, scope, callable] of [
+        [hasRevoke, 'revoke-all-sessions', 'revokeAllSessions'],
+        [hasPurge, 'purge-archived-account', 'purgeArchivedAccount']
+    ]) {
+        const revokeName = `Recheck master and deploy ${callable} only`;
+        const revokes = deploy.steps.filter(step => step.name === revokeName);
+        assert.equal(revokes.length, enabled ? 1 : 0);
+        if (enabled) {
+            const revoke = revokes[0];
+            assert.equal(revoke.if, `inputs.release_scope == '${scope}'`);
+            assert.equal(revoke.shell, 'bash');
+            assert.deepEqual(revoke.env, {FIREBASE_TOKEN: '${{ secrets.FIREBASE_TOKEN }}'});
+            assert.deepEqual(revoke.run.trim().split(/\r?\n/).map(line => line.trim()), [
+                'set -euo pipefail',
+                'remote_master="$(git ls-remote origin refs/heads/master | cut -f1)"',
+                'test -n "$remote_master"',
+                'test "$GITHUB_SHA" = "$remote_master"',
+                'node scripts/plan-recovery-canary.mjs --check',
+                'node scripts/build-vault-account-backend.mjs --check',
+                `node node_modules/firebase-tools/lib/bin/firebase.js deploy --project appcodici-password --only functions:${callable} --non-interactive --token "$FIREBASE_TOKEN"`
+            ]);
+        }
     }
     const frameName = 'Recheck master and deploy Vault frame Firestore Rules only';
     const frames = deploy.steps.filter(step => step.name === frameName);
