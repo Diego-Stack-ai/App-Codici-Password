@@ -1,5 +1,10 @@
 import {frameMediaLifetime} from '../core/vault-frame-client.js';
-import { changeProfileAccount, unlinkProfileAccount } from '../shared/profile-account-management.js';
+async function manageLinkedAccount(action, context, reload) {
+    try {
+        const management = await import('../shared/profile-account-management.js?v=1.2.302');
+        await management[action](context, reload);
+    } catch { showToast(t('company_accounts_load_error'), 'error'); }
+}
 import { auth, db } from '../../firebase-config.js?v=1.2.302';
 import { onAuthStateChanged } from '/assets/js/vendor/firebase-runtime.js';
 import { doc, runTransaction, deleteField, updateDoc } from '/assets/js/vendor/firebase-runtime.js';
@@ -106,7 +111,7 @@ export function renderCompanyContacts(data, companyId, reload) {
             }
         }
         if (contact.note) fields.push(createElement('div',{className:'company-contact-note'},[text(t('notes'),'view-label'),text(contact.note)]));
-        const actions = contact.linkedAccountId ? [button(t('company_open_linked_account'),()=>{window.location.href=profileAccountUrl(contact.linkedAccountId,contact.linkedAccountCompanyId||'');}),button(t('company_change_account'),()=>changeProfileAccount({contact,type,sourceCompanyId:companyId},reload)),button(t('company_unlink_account'),()=>unlinkProfileAccount({contact,type,sourceCompanyId:companyId},reload))] : [button(t('company_link_or_create_account'),()=>connectCompanyContact(contact,companyId,type))];
+        const actions = contact.linkedAccountId ? [button(t('company_open_linked_account'),()=>{window.location.href=profileAccountUrl(contact.linkedAccountId,contact.linkedAccountCompanyId||'');}),button(t('company_change_account'),()=>manageLinkedAccount('changeProfileAccount',{contact,type,sourceCompanyId:companyId},reload)),button(t('company_unlink_account'),()=>manageLinkedAccount('unlinkProfileAccount',{contact,type,sourceCompanyId:companyId},reload))] : [button(t('company_link_or_create_account'),()=>connectCompanyContact(contact,companyId,type))];
         actions.forEach(action=>action.classList.add('profile-contact-connect'));
         if (contact.linkedAccountId) actions.slice(1).forEach(action=>action.classList.add('profile-account-manage'));
         else actions.forEach(action=>action.classList.add('profile-account-connect'));

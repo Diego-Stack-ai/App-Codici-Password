@@ -2,7 +2,10 @@ import {normalizeEditableBankingAccounts, hasRealBankingData} from '../shared/ba
 import {canRecoverPrivateAccount} from './private-account-offline-policy.js';
 import {auth} from '../../firebase-config.js?v=1.2.302';
 import { findProfileAccountItem } from '../privato/profile-model.js';
-import { loadCompanyProfileContact } from '../azienda/company-profile-link.js';
+async function loadCompanyProfileContact(uid, draft) {
+    const links = await import('../azienda/company-profile-link.js?v=1.2.302');
+    return links.loadCompanyProfileContact(uid, draft);
+}
 /**
  * FORM ACCOUNT PRIVATO (V6.0 — Unified Banking Renderer)
  * Creazione e modifica account con gestione IBAN dinamica.
