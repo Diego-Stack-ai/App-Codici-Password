@@ -1,6 +1,11 @@
 import {frameMediaLifetime} from '../core/vault-frame-client.js';
-import { changeProfileAccount, unlinkProfileAccount } from '../shared/profile-account-management.js';
-import { auth, db } from '../../firebase-config.js?v=1.2.301';
+async function manageLinkedAccount(action, context, reload) {
+    try {
+        const management = await import('../shared/profile-account-management.js?v=1.2.302');
+        await management[action](context, reload);
+    } catch { showToast(t('company_accounts_load_error'), 'error'); }
+}
+import { auth, db } from '../../firebase-config.js?v=1.2.302';
 import { onAuthStateChanged } from '/assets/js/vendor/firebase-runtime.js';
 import { doc, runTransaction, deleteField, updateDoc } from '/assets/js/vendor/firebase-runtime.js';
 import { createElement, setChildren } from '../../dom-utils.js';
@@ -81,7 +86,7 @@ export async function connectCompanyContact(contact, companyId, type) {
             return {id:a.id,companyId:a.companyId,companyName:a.companyName||'',name:a.nomeAccount||t('label_account'),username};
         }));
         accounts.sort((a,b)=>a.name.localeCompare(b.name,'it'));
-        showProfileAccountPicker({ title: type === 'email' ? t('company_accounts_email_link_title') : t('company_accounts_phone_link_title'), accounts, companies:active, initialScope: `company:${companyId}`, onSelect: async selected => {
+        showProfileAccountPicker({ title: type === 'utility' ? t('company_link_or_create_account') : type === 'email' ? t('company_accounts_email_link_title') : t('company_accounts_phone_link_title'), accounts, companies:active, initialScope: `company:${companyId}`, onSelect: async selected => {
             sessionStorage.setItem('profile-account-link-draft',JSON.stringify(companyProfileDraft(contact,companyId,type,uid,selected.companyId||'')));
             window.location.href = profileAccountUrl(selected.id||'',selected.companyId||'',{edit:true,contactId:contact.id});
         }});
@@ -106,7 +111,7 @@ export function renderCompanyContacts(data, companyId, reload) {
             }
         }
         if (contact.note) fields.push(createElement('div',{className:'company-contact-note'},[text(t('notes'),'view-label'),text(contact.note)]));
-        const actions = contact.linkedAccountId ? [button(t('company_open_linked_account'),()=>{window.location.href=profileAccountUrl(contact.linkedAccountId,contact.linkedAccountCompanyId||'');}),button(t('company_change_account'),()=>changeProfileAccount({contact,type,sourceCompanyId:companyId},reload)),button(t('company_unlink_account'),()=>unlinkProfileAccount({contact,type,sourceCompanyId:companyId},reload))] : [button(t('company_link_or_create_account'),()=>connectCompanyContact(contact,companyId,type))];
+        const actions = contact.linkedAccountId ? [button(t('company_open_linked_account'),()=>{window.location.href=profileAccountUrl(contact.linkedAccountId,contact.linkedAccountCompanyId||'');}),button(t('company_change_account'),()=>manageLinkedAccount('changeProfileAccount',{contact,type,sourceCompanyId:companyId},reload)),button(t('company_unlink_account'),()=>manageLinkedAccount('unlinkProfileAccount',{contact,type,sourceCompanyId:companyId},reload))] : [button(t('company_link_or_create_account'),()=>connectCompanyContact(contact,companyId,type))];
         actions.forEach(action=>action.classList.add('profile-contact-connect'));
         if (contact.linkedAccountId) actions.slice(1).forEach(action=>action.classList.add('profile-account-manage'));
         else actions.forEach(action=>action.classList.add('profile-account-connect'));
@@ -201,7 +206,7 @@ export function initCompanyProfile(data, companyId, {buildVCard, reload, openQRZ
         const lifetime = frameMediaLifetime({signal: new AbortController().signal, requireUnlocked: false});
         const value = buildVCard({...data, qrConfig: config});
         const isCurrent = () => lifetime.valid() && ownerUid && auth.currentUser?.uid === ownerUid && qr.isConnected && opener?.isConnected;
-        return import('../shared/contact-export.js?v=1.2.301').then(module => {
+        return import('../shared/contact-export.js?v=1.2.302').then(module => {
             if (isCurrent()) return module.openContactExport({value, holder: {company: true, companyName: data.ragioneSociale},
                 mode, opener, isCurrent, signal: lifetime.signal, target: {scope: 'company-vcard', companyId}});
         }).catch(() => {if (isCurrent()) showToast(t('contact_export_failed'), 'error');}).finally(() => lifetime.dispose());

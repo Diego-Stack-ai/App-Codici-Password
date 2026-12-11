@@ -20,7 +20,7 @@ const step = (value, name, job = 'deploy') => value.jobs[job].steps.find(item =>
 function workflowFixture(hasMfaResponse) {
     const value = load(read('.github/workflows/firebase-deploy.yml'));
     value.jobs.deploy.steps = value.jobs.deploy.steps.filter(item => item.name !== 'Recheck master and deploy Vault frame Firestore Rules only' &&
-        item.name !== 'Recheck master and deploy revokeAllSessions only');
+        item.name !== 'Recheck master and deploy revokeAllSessions only' && item.name !== 'Recheck master and deploy purgeArchivedAccount only');
     value.on.workflow_dispatch.inputs.release_scope.options = hasMfaResponse
         ? ['hosting', 'recovery-prerequisites-disabled', 'mfa-recovery-response']
         : ['hosting', 'recovery-prerequisites-disabled'];
@@ -186,7 +186,9 @@ test('the revokeAllSessions scope deploys exactly that callable and only on its 
         ['--only functions:revokeAllSessions', '--only functions'],
         ['--only functions:revokeAllSessions', '--only functions:revokeAllSessions,functions:recoverMfaWithCode'],
         ["if: inputs.release_scope == 'revoke-all-sessions'", 'if: always()'],
-        ['|vault-frame-rules|revoke-all-sessions)', '|vault-frame-rules)']
+        ['|revoke-all-sessions|purge-archived-account)', '|purge-archived-account)'],
+        ['--only functions:purgeArchivedAccount', '--only functions'],
+        ["if: inputs.release_scope == 'purge-archived-account'", 'if: always()']
     ]) {
         assert.ok(source.includes(before), before);
         assert.throws(() => verifyRecoveryCanaryWorkflow(source.replace(before, after)), undefined, before);

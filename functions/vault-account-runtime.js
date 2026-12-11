@@ -145,6 +145,10 @@ var require_archive_purge_service = __commonJS({
           if (emails.extra !== void 0) next.extra = array(emails.extra, contact);
           if (Object.keys(next).some((key) => next[key] !== emails[key])) patch.emails = next;
         }
+        if (source.siteUtilities !== void 0) {
+          const next = array(source.siteUtilities, contact);
+          if (next !== source.siteUtilities) patch.siteUtilities = next;
+        }
         if (source.phoneAccountLinks !== void 0) {
           const links = object12(source.phoneAccountLinks), next = { ...links };
           for (const slot of ["telefonoAzienda", "faxAzienda", "referenteCellulare"]) {
@@ -2795,9 +2799,11 @@ function companyProfileContacts(data) {
   return { emails: emails.filter((e) => e.address), phones: phones.filter((p) => p.number) };
 }
 function findCompanyProfileContact(data, type, id4) {
+  if (type === "utility") return (data.siteUtilities || []).find((item) => item.id === id4);
   return companyProfileContacts(data)[type === "email" ? "emails" : "phones"].find((c) => c.id === id4);
 }
 function companyContactLinkPatch(data, contact, type, link2, { clearPassword = false } = {}) {
+  if (type === "utility") return { siteUtilities: data.siteUtilities.map((item) => item.id === contact.id ? { ...item, ...link2 } : item) };
   if (type === "phone") return { phoneAccountLinks: { ...data.phoneAccountLinks, [contact.id]: { ...data.phoneAccountLinks?.[contact.id], ...link2 } } };
   const emails = structuredClone(data.emails || {});
   if (contact.sourceSlot === "extra") {

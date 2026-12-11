@@ -10,9 +10,11 @@ export function companyProfileContacts(data) {
     return { emails: emails.filter(e => e.address), phones: phones.filter(p => p.number) };
 }
 export function findCompanyProfileContact(data, type, id) {
+    if (type === 'utility') return (data.siteUtilities || []).find(item => item.id === id);
     return companyProfileContacts(data)[type === 'email' ? 'emails' : 'phones'].find(c => c.id === id);
 }
 export function companyContactLinkPatch(data, contact, type, link, {clearPassword = false} = {}) {
+    if (type === 'utility') return {siteUtilities: data.siteUtilities.map(item => item.id === contact.id ? {...item, ...link} : item)};
     if (type === 'phone') return { phoneAccountLinks: { ...data.phoneAccountLinks, [contact.id]: { ...data.phoneAccountLinks?.[contact.id], ...link } } };
     const emails = structuredClone(data.emails || {});
     if (contact.sourceSlot === 'extra') {
@@ -36,7 +38,7 @@ export function classifyCompanyProfilePassword(profilePassword, accountPassword)
     return profile === account ? 'same' : 'different';
 }
 export function companyProfileDraft(contact, sourceCompanyId, type, ownerUid, targetCompanyId = '') {
-    return { profileContactId: contact.id, contactType: type, contactValue: contact.address || contact.number, sourceCompanyId, companyId: targetCompanyId, ownerUid };
+    return { profileContactId: contact.id, contactType: type, contactValue: type === 'utility' ? contact.id : contact.address || contact.number, sourceCompanyId, companyId: targetCompanyId, ownerUid };
 }
 
 export function companyAccountReferences(account, reference, remove=false) {
