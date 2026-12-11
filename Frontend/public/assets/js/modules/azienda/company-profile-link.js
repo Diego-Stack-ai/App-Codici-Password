@@ -1,4 +1,4 @@
-import { auth, db } from '../../firebase-config.js?v=1.2.301';
+import { auth, db } from '../../firebase-config.js?v=1.2.302';
 import { doc } from '/assets/js/vendor/firebase-runtime.js';
 import { getCompany } from '../data/vault-repository.js';
 import { decryptRequiredValue } from '../core/crypto-utils.js';
@@ -7,7 +7,7 @@ import { findCompanyProfileContact, companyContactLinkPatch, companyAccountRefer
 export async function loadCompanyProfileContact(uid, draft) {
     const company = await getCompany(uid, draft.sourceCompanyId);
     const contact = company && findCompanyProfileContact(company, draft.contactType, draft.profileContactId);
-    if (!contact || (contact.address || contact.number) !== draft.contactValue) throw new Error('Contatto aziendale modificato: torna al Profilo.');
+    if (!contact || (draft.contactType === 'utility' ? contact.id : contact.address || contact.number) !== draft.contactValue) throw new Error('Contatto aziendale modificato: torna al Profilo.');
     return contact;
 }
 
@@ -55,12 +55,12 @@ export async function promptCompanyProfilePasswordChoice({uid, draft, accountNam
 
 export async function prepareCompanyProfileLink(transaction, { uid, draft, targetId, targetCompanyId = '', oldData, data, isEditing, baseRevision, baseUpdatedAt, passwordChoice = null }) {
     if (!draft?.sourceCompanyId) return null;
-    if (draft.ownerUid !== uid || auth.currentUser?.uid !== uid || (draft.companyId || '') !== targetCompanyId || !['email', 'phone'].includes(draft.contactType)) throw new Error('Collegamento aziendale non valido.');
+    if (draft.ownerUid !== uid || auth.currentUser?.uid !== uid || (draft.companyId || '') !== targetCompanyId || !['email', 'phone', 'utility'].includes(draft.contactType)) throw new Error('Collegamento aziendale non valido.');
     const ref = doc(db, 'users', uid, 'aziende', draft.sourceCompanyId);
     const snapshot = await transaction.get(ref);
     const company = snapshot.exists() ? snapshot.data() : null;
     const contact = company && findCompanyProfileContact(company, draft.contactType, draft.profileContactId);
-    if (!contact || (contact.address || contact.number) !== draft.contactValue) throw new Error('Contatto aziendale modificato: ricarica.');
+    if (!contact || (draft.contactType === 'utility' ? contact.id : contact.address || contact.number) !== draft.contactValue) throw new Error('Contatto aziendale modificato: ricarica.');
     if (contact.linkedAccountId && (contact.linkedAccountId !== targetId || (contact.linkedAccountCompanyId || '') !== targetCompanyId)) throw new Error('Contatto già collegato.');
     if (isEditing && (!oldData || (targetCompanyId ? (oldData.updatedAt || '') !== baseUpdatedAt : Number(oldData.revision || 0) !== Number(baseRevision)))) throw new Error('Account modificato: ricarica.');
     if (company.isArchived || oldData?.isArchived || oldData?.visibility === 'shared' || oldData?.shared || oldData?._isGuest || oldData?.isMemo || oldData?.hasMemo || oldData?.isMemoShared || ['memo','memorandum'].includes(oldData?.type) || data.visibility === 'shared' || ['memo','memorandum'].includes(data.type)) throw new Error('Scegli un Account attivo non condiviso.');

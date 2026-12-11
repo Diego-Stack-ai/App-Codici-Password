@@ -1,6 +1,7 @@
 import { readErrorMessage } from '../shared/read-error-message.js';
 import { buildCompanyVCard as buildVCard } from './company-vcard.js';
-import { initCompanyProfile } from './company-profile-ui.js';
+import { profileAccountUrl } from '../privato/profile-model.js';
+import { initCompanyProfile, connectCompanyContact } from './company-profile-ui.js';
 import { decryptRequiredValue } from '../core/crypto-utils.js';
 /**
  * DATI AZIENDA MODULE (V5.0 ADAPTER)
@@ -8,8 +9,8 @@ import { decryptRequiredValue } from '../core/crypto-utils.js';
  * - Entry Point: initDatiAzienda(user)
  */
 
-import { auth, db } from '../../firebase-config.js?v=1.2.301';
-import { doc, updateDoc } from "/assets/js/vendor/firebase-runtime.js";
+import { auth, db } from '../../firebase-config.js?v=1.2.302';
+import { doc, updateDoc, runTransaction } from "/assets/js/vendor/firebase-runtime.js";
 import { createElement, setChildren, clearElement } from '../../dom-utils.js';
 import { showToast } from '../../ui-core-v129.js';
 import { t } from '../../translations.js';
@@ -292,11 +293,11 @@ function populateFields(data) {
 
 function setupLocations(data) {
     currentLocations = [
-        { tipo: 'Legale', icon: 'gavel', data: { indirizzo: data.indirizzoSede, civico: data.civicoSede, citta: data.cittaSede, cap: data.capSede, prov: data.provinciaSede } }
+        { siteId: 'legal', tipo: 'Legale', icon: 'gavel', data: { indirizzo: data.indirizzoSede, civico: data.civicoSede, citta: data.cittaSede, cap: data.capSede, prov: data.provinciaSede } }
     ];
     if (data.altreSedi && Array.isArray(data.altreSedi)) {
-        data.altreSedi.forEach(s => {
-            currentLocations.push({ tipo: (s.tipo || 'Aziendale').replace('Sede ', ''), icon: 'domain', data: s });
+        data.altreSedi.forEach((s,index) => {
+            currentLocations.push({ siteId:s.id || 'sede-'+index, tipo: (s.tipo || 'Aziendale').replace('Sede ', ''), icon: 'domain', data: s });
         });
     }
 
@@ -313,15 +314,74 @@ function setupLocations(data) {
                 createElement('button',{type:'button',className:'profile-contact-mini company-item-edit',title:'Modifica sede','aria-label':'Modifica sede',onclick:()=>{window.location.href=`modifica_azienda.html?id=${encodeURIComponent(currentAziendaId)}`;}},[createElement('span',{className:'material-symbols-outlined notranslate',textContent:'edit'})])
             ]),
             createElement('div',{className:'data-display-group'},[
-                createElement('span',{className:'view-label',textContent:t('shared_contact_field_address')}),
+                createElement('span',{className:'view-label',textContent:t('address')}),
                 createElement('span',{className:'data-value',textContent:address||'Non indicato'})
             ]),
             createElement('div',{className:'data-display-group'},[
                 createElement('span',{className:'view-label',textContent:'CAP, città e provincia'}),
                 createElement('span',{className:'data-value',textContent:city||'Non indicati'})
-            ])
+            ]),
+            locationUtilities(data, location)
         ]);
     }));
+}
+
+function locationUtilities(company, location) {
+    const uid = currentUid, companyId = currentAziendaId;
+    const ownerActive = () => auth.currentUser?.uid === uid && companyId === currentAziendaId;
+    const box = createElement('div', {className:'data-display-group'});
+    for (const utility of (company.siteUtilities || []).filter(item => item.siteId === location.siteId)) {
+        const value = createElement('span', {className:'data-value', textContent:'…'});
+        ensureVaultKeyMaterial().then(key => decryptRequiredValue(utility.value,key)).then(clear => {
+            if (ownerActive()) value.textContent = clear;
+        }).catch(() => { value.textContent = 'Utenza non disponibile'; });
+        const linked = Boolean(utility.linkedAccountId);
+        box.append(createElement('span',{className:'view-label',textContent:utility.label}), value,
+            createElement('button',{type:'button',className:'btn-mini-section-action',
+                textContent:t(linked ? 'company_open_linked_account' : 'company_link_or_create_account'),
+                onclick:() => {
+                    if (!ownerActive()) return;
+                    if (linked) window.location.href = profileAccountUrl(utility.linkedAccountId,utility.linkedAccountCompanyId);
+                    else connectCompanyContact(utility,companyId,'utility');
+                }}));
+    }
+    const label = createElement('input',{required:true,maxLength:80,placeholder:'Tipo di utenza (POD, PDR…)','aria-label':'Tipo di utenza'});
+    const code = createElement('input',{required:true,maxLength:200,placeholder:'Codice utenza','aria-label':'Codice utenza'});
+    const save = createElement('button',{type:'submit',className:'btn-mini-section-action',textContent:t('save')});
+    const form = createElement('form',{className:'hidden'},[label,code,save]);
+    const add = createElement('button',{type:'button',className:'btn-mini-section-action',textContent:t('add_utility'),
+        onclick:() => {form.classList.toggle('hidden'); if (!form.classList.contains('hidden')) label.focus();}});
+    form.addEventListener('submit',async event => {
+        event.preventDefault();
+        if (save.disabled || !ownerActive() || !label.value.trim() || !code.value.trim()) return;
+        save.disabled = true;
+        try {
+            const item = {id:crypto.randomUUID(),siteId:location.siteId,label:label.value.trim(),
+                value:await encrypt(code.value.trim(),await ensureVaultKeyMaterial())};
+            const persistentSiteId = crypto.randomUUID();
+            const ref = doc(db,'users',uid,'aziende',companyId);
+            await runTransaction(db,async tx => {
+                const companyNow = (await tx.get(ref)).data();
+                if (!ownerActive() || !companyNow || companyNow.isArchived) throw Error();
+                if (location.siteId !== 'legal') {
+                    const sites = companyNow.altreSedi || [];
+                    const idx = sites.findIndex((site,index) => (site.id || 'sede-'+index) === location.siteId);
+                    if (idx < 0) throw Error();
+                    const addressFields = ['tipo','indirizzo','civico','citta','cap','prov','provincia'];
+                    if (!sites[idx].id && addressFields.some(field => sites[idx][field] !== location.data[field])) throw Error();
+                    if (!sites[idx].id) {
+                        item.siteId = persistentSiteId;
+                        tx.update(ref,{altreSedi:sites.map((site,index) => index === idx ? {...site,id:persistentSiteId} : site)});
+                    }
+                }
+                tx.update(ref,{siteUtilities:[...(companyNow.siteUtilities || []),item]});
+            });
+            if (ownerActive()) await loadData(uid,{afterWrite:true});
+        } catch { showToast('Salvataggio utenza non riuscito','error'); }
+        finally { save.disabled = false; }
+    });
+    box.append(add,form);
+    return box;
 }
 
 async function handleLogoAndQR(data) {
