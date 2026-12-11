@@ -116,6 +116,10 @@ function planProfileReferenceCleanup(source, command, {company = false} = {}) {
       if (emails.extra !== undefined) next.extra = array(emails.extra, contact);
       if (Object.keys(next).some(key => next[key] !== emails[key])) patch.emails = next;
     }
+    if (source.siteUtilities !== undefined) {
+      const next = array(source.siteUtilities, contact);
+      if (next !== source.siteUtilities) patch.siteUtilities = next;
+    }
     if (source.phoneAccountLinks !== undefined) {
       const links = object(source.phoneAccountLinks), next = {...links};
       for (const slot of ['telefonoAzienda', 'faxAzienda', 'referenteCellulare']) {

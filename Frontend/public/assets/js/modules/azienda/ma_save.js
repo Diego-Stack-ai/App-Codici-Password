@@ -30,6 +30,13 @@ function sameContactValue(left, right) {
 
 // ─── SAVE ─────────────────────────────────────────────────────────────────────
 
+const SITE_HAS_UTILITIES = 'La sede ha utenze associate. Mantieni la sede per conservarle.';
+function checkUtilitySites(company, remainingSites) {
+    if ((company.siteUtilities || []).some(utility => !remainingSites.has(utility.siteId))) {
+        throw new Error(SITE_HAS_UTILITIES);
+    }
+}
+
 export async function saveAzienda() {
     const ragioneSociale = document.getElementById('ragione-sociale')?.value.trim();
     if (!ragioneSociale) { showToast(t('error_missing_company_name'), "error"); return; }
@@ -144,6 +151,8 @@ export async function saveAzienda() {
         const refSrc = document.getElementById('referente-photo-preview')?.src;
         if (refSrc?.startsWith('data:')) data.referentePhoto = await resizeImage(refSrc, 300);
 
+        const remainingSites = new Set(['legal', ...altreSedi.map(site => site.id)]);
+        checkUtilitySites(original, remainingSites);
         const savedUid = state.currentUid, savedCompanyId = state.currentAziendaId;
         const removed = [];
         const removedItems = (before, after, scope) => {
@@ -185,6 +194,7 @@ export async function saveAzienda() {
                 for (const key of ['emails', 'aziendaEmail', 'aziendaEmailPassword', 'phoneAccountLinks', 'telefonoAzienda', 'faxAzienda', 'referenteCellulare']) {
                     if (!sameContactValue(current[key] ?? null, original[key] ?? null)) throw new Error('Contatti modificati: ricarica prima di salvare.');
                 }
+                checkUtilitySites(current, remainingSites);
                 const oldContacts = [original.emails?.pec, original.emails?.amministrazione, original.emails?.personale, ...(original.emails?.extra || [])].filter(Boolean);
                 const newContacts = [data.emails.pec, data.emails.amministrazione, data.emails.personale, ...data.emails.extra].filter(Boolean);
                 if (oldContacts.some(old => old.linkedAccountId && !newContacts.some(item => item.linkedAccountId === old.linkedAccountId && item.email === old.email))) throw new Error('Scollega l’Account prima di eliminare o cambiare l’email.');
@@ -204,7 +214,7 @@ export async function saveAzienda() {
         }
     } catch (e) {
         logError("Save", e);
-        showToast(e.message?.startsWith('Scollega') || e.message?.startsWith('Contatti modificati') ? e.message : t('error_generic'), "error");
+        showToast(e.message === SITE_HAS_UTILITIES || e.message?.startsWith('Scollega') || e.message?.startsWith('Contatti modificati') ? e.message : t('error_generic'), "error");
         if (btn) {
             btn.disabled = false;
             setChildren(btn, createElement('span', { className: 'material-symbols-outlined notranslate', textContent: 'save' }));

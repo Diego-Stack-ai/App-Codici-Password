@@ -111,6 +111,7 @@ async function seedAll() {
     });
     await db.doc(`users/${OWNER}/aziende/${COMPANY}`).set({
         emails: {pec: {linkedAccountId: ACCOUNT, linkedAccountCompanyId: '', email: 'synthetic@example.invalid'}},
+        siteUtilities: [{id:'u', siteId:'site', value:'synthetic-cipher', linkedAccountId:ACCOUNT, linkedAccountCompanyId:''}],
         phoneAccountLinks: {telefonoAzienda: {linkedAccountId: ACCOUNT, linkedAccountCompanyId: ''}}
     });
     await db.doc(ACCOUNT_PATH).set({isArchived: true, revision: 1});
@@ -203,6 +204,7 @@ test('T-13: dopo il purge restano cestino, ricevute e registro; spariscono Accou
     const company = await data(`users/${OWNER}/aziende/${COMPANY}`);
     assert.equal(company.emails.pec.linkedAccountId, '');
     assert.equal(company.emails.pec.email, 'synthetic@example.invalid');
+    assert.deepEqual(company.siteUtilities,[{id:'u', siteId:'site', value:'synthetic-cipher', linkedAccountId:'', linkedAccountCompanyId:''}]);
     assert.equal(company.phoneAccountLinks.telefonoAzienda.linkedAccountId, '');
 
     // Ripetizione: il purge non ripercorre il ramo distruttivo e non tocca più nulla.

@@ -43,10 +43,14 @@ test('tessera: selezione rispettata, valori escapati e credenziali escluse',()=>
  assert.doesNotMatch(card,/SECRET|PRIVATE-NOTE|pec@example|hidden@example|\nTEL:iniettato/);assert.match(card,/admin@example.test/);assert.match(card,/Nome\\nTEL:iniettato/);
 });
 
-async function companySaveFixture({conflict=false,changedEmail=false,locked=false,reordered=false,removePhone=false,phoneConflict=false,linkedPhone=false,createCompany=false}={}){
+async function companySaveFixture({siteUtility=false,conflict=false,changedEmail=false,locked=false,reordered=false,removePhone=false,phoneConflict=false,linkedPhone=false,createCompany=false}={}){
  const original={emails:{pec:{email:'pec@example.test',password:'cipher: old ',linkedAccountId:'a',linkedAccountCompanyId:'c',username:'user',custom:42},extra:[]},qrConfig:{custom:true}};
  if(removePhone || phoneConflict || linkedPhone) original.telefonoAzienda='0123456';
  if(linkedPhone) original.phoneAccountLinks={telefonoAzienda:{linkedAccountId:'phone-account'}};
+ if(siteUtility){
+   original.altreSedi=[{id:'site',tipo:'Operativa'}];
+   original.siteUtilities=[{id:'u',siteId:'site',value:'synthetic-cipher'}];
+ }
  const remote=structuredClone(original);
  if(reordered) remote.emails={extra:[],pec:Object.fromEntries(Object.entries(original.emails.pec).reverse())};
  if(phoneConflict) remote.telefonoAzienda='999999';
@@ -87,4 +91,21 @@ test('un salvataggio respinto non naviga e non dichiara dati aggiornati',async()
 test('dopo creazione confermata apre subito la nuova azienda con richiesta server',async()=>{
  const {writes,redirects}=await companySaveFixture({createCompany:true});
  assert.equal(writes.length,1);assert.deepEqual(redirects,['dati_azienda.html?id=created-company&afterWrite=1']);
+});
+
+import purge from '../functions/archive-purge-service.js';
+test('sede con utenza conservata: nessuna scrittura',async()=>{
+ const {writes,original,messages}=await companySaveFixture({siteUtility:true});
+ assert.deepEqual(writes,[]);assert.ok(messages.some(text=>text.includes('utenze associate')));
+ assert.equal(original.siteUtilities[0].siteId, original.altreSedi[0].id);
+});
+test('purge selettivo e ricollegamento a un altro account',()=>{
+ const item={id:'u',siteId:'site',value:'synthetic-cipher',linkedAccountId:'old',linkedAccountCompanyId:'c'};
+ const other={...item,id:'u2',linkedAccountCompanyId:'another'};
+ const data={siteUtilities:[item,other]};
+ const patch=purge.planProfileReferenceCleanup(data,{context:'company',companyId:'c',accountId:'old'},{company:true});
+ const clean={...data,...patch}, utility=model.findCompanyProfileContact(clean,'utility','u');
+ assert.equal(utility.linkedAccountId,'');assert.deepEqual(patch.siteUtilities[1],other);
+ const next=model.companyContactLinkPatch(clean,utility,'utility',{linkedAccountId:'new',linkedAccountCompanyId:'c'});
+ assert.deepEqual(next.siteUtilities,[{...item,linkedAccountId:'new'},other]);
 });
