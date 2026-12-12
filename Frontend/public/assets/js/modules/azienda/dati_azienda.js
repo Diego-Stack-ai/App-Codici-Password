@@ -1,4 +1,4 @@
-import {utilityCard} from '../shared/utility-card.js';
+import { utilityCard } from '../privato/profilo-modal.js';
 import { readErrorMessage } from '../shared/read-error-message.js';
 import { buildCompanyVCard as buildVCard } from './company-vcard.js';
 import { companyAccountReferences } from './company-profile-model.js';

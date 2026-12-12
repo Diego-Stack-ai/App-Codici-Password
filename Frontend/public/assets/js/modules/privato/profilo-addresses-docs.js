@@ -1,4 +1,4 @@
-import {utilityCard} from '../shared/utility-card.js';
+import { utilityCard } from './profilo-modal.js';
 /**
  * PROFILO PRIVATO — ADDRESSES & DOCUMENTS MODULE (V1.0)
  * Render di indirizzi, utenze e documenti del profilo privato.
