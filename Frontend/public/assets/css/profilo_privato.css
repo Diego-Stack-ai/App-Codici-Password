@@ -1236,3 +1236,25 @@ body[data-ui-revision="tre-livelli"][data-ui-model="detail"] .profile-widget-fie
     min-width: 0;
     overflow-wrap: anywhere;
 }
+
+/* Scheda PDF del profilo: stesso aspetto della Scheda PDF aziendale (dati_azienda.css,
+   .company-pdf-* e .company-profile-action), limitato alla sua linguetta. */
+#profile-pdf-summary .company-profile-action { min-height: 44px; padding: 10px 14px; border: 1px solid var(--border-color); border-radius: 12px; color: var(--rev-text-accent, var(--theme-ink)); background: var(--surface-glass); font: var(--font-button); cursor: pointer; }
+#profile-pdf-summary .company-profile-action:disabled { opacity: .55; cursor: not-allowed; }
+#profile-pdf-summary .company-pdf-card { display: grid; gap: 20px; }
+#profile-pdf-summary .company-pdf-description { color: var(--text-secondary); line-height: 1.6; margin: 0; }
+#profile-pdf-summary .company-pdf-choices { display: flex; flex-wrap: wrap; gap: 12px 24px; padding: 16px; border: 1px solid var(--border-color); border-radius: 12px; }
+#profile-pdf-summary .company-pdf-choices legend { padding: 0 8px; font-weight: var(--font-label-weight); }
+#profile-pdf-summary .company-pdf-choices label { display: flex; align-items: center; gap: 8px; min-height: 36px; cursor: pointer; }
+#profile-pdf-summary .company-pdf-choices input { width: 18px; height: 18px; accent-color: var(--accent); }
+#profile-pdf-summary .company-pdf-actions { display: flex; flex-wrap: wrap; gap: 10px; }
+#profile-pdf-summary .company-pdf-status { margin: 0; color: var(--text-secondary); }
+#profile-pdf-summary .company-pdf-preview { overflow-wrap: anywhere; }
+#profile-pdf-summary .company-pdf-preview h3 { margin: 20px 0 12px; }
+#profile-pdf-summary .company-pdf-preview dl { display: grid; grid-template-columns: minmax(110px, 1fr) minmax(0, 2fr); gap: 10px 20px; margin: 0; }
+#profile-pdf-summary .company-pdf-preview dt { color: var(--text-secondary); }
+#profile-pdf-summary .company-pdf-preview dd { margin: 0; white-space: pre-wrap; }
+@media (max-width: 600px) {
+    #profile-pdf-summary .company-pdf-preview dl { grid-template-columns: 1fr; gap: 6px; }
+    #profile-pdf-summary .company-pdf-preview dd { margin-bottom: 10px; }
+}

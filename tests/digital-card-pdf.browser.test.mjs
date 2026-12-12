@@ -48,14 +48,14 @@ const page = `<!doctype html><meta charset="utf-8"><body><div id="root"></div><s
     navigator.share = async data => {window.__card.shares.push({name: data.files[0].name, title: data.title, size: data.files[0].size,
       activation: navigator.userActivation?.isActive ?? null});
       if (params.get('cancel') === 'yes') throw new DOMException('cancel', 'AbortError');
-      if (params.get('shareFail') === 'yes') throw new DOMException('denied', 'NotAllowedError');};
+      if (params.get('shareFail') === 'yes' && window.__card.shareFails !== false) throw new DOMException('denied', 'NotAllowedError');};
   } else {navigator.canShare = undefined; navigator.share = undefined;}
-  const photo = params.get('photo') === 'yes';
+  // Scheda PDF del profilo: la scelta dei dati è nel pannello, indipendente dalla Tessera.
   const source = {userData: {nome: 'Mario', cognome: 'Rossi', photoURL: '${PHOTO_URL}',
       documenti: [{type: 'Codice Fiscale', cf_value: 'RSSMRA80B01G224X'}]},
-    inclusions: {photo, nome: true, cf: params.get('cf') === 'yes', emails: ['e1']},
-    options: {contactEmails: [{id: 'e1', address: 'mario@example.invalid'}, {id: 'e2', address: 'esclusa@example.invalid'}],
-      customFields: [{label: 'PIN', type: 'text', value: 'SEGRETO-PIN', includeInQr: true, sensitivity: 'secret'}]}};
+    options: {contactEmails: [{id: 'e1', address: 'mario@example.invalid'}, {id: 'e2', address: 'seconda@example.invalid'}],
+      customFields: [{label: 'PIN', type: 'text', value: 'SEGRETO-PIN', includeInQr: true, sensitivity: 'secret'},
+        {label: 'Taglia', type: 'text', value: 'TAGLIA-M'}]}};
   const {mountDigitalCardPdf} = await import('/assets/js/modules/privato/digital-card-pdf.js');
   window.__card.dispose = mountDigitalCardPdf(document.getElementById('root'), {getSource: () => source});
   window.__card.ready = true;
@@ -88,6 +88,8 @@ async function open({share = false, photo = false, cf = false, cancel = false, p
     const query = new URLSearchParams({share: share ? 'yes' : 'no', photo: photo ? 'yes' : 'no', cf: cf ? 'yes' : 'no', cancel: cancel ? 'yes' : 'no', shareFail: shareFail ? 'yes' : 'no'});
     await tab.goto(`${origin}/card.html?${query}`);
     await tab.waitForFunction(() => window.__card?.ready === true);
+    if (photo) await tab.check('[data-pdf-group=photo]');
+    if (cf) await tab.check('[data-pdf-group=fiscal]');
     return {context, tab, errors};
 }
 const status = tab => tab.locator('[data-digital-card-pdf] [role=status]').textContent();
@@ -116,8 +118,13 @@ test('without file sharing the PDF is prepared and downloaded, share stays disab
         assert.equal(await button(tab, 'digital_card_pdf_share').isDisabled(), true);
         const {bytes, text} = await downloaded(tab), pdf = await PDFDocument.load(bytes);
         assert.equal(pdf.getTitle(), 'Tessera digitale'); assert.equal(imageCount(pdf), 0);
-        assert.match(text, /Mario Rossi/); assert.match(text, /mario@example\.invalid/);
-        for (const absent of ['RSSMRA80B01G224X', 'esclusa@example', 'SEGRETO-PIN']) assert.doesNotMatch(text, new RegExp(absent), absent);
+        assert.match(text, /Mario Rossi/); assert.match(text, /mario@example\.invalid/); assert.match(text, /seconda@example\.invalid/);
+        assert.match(text, /TAGLIA-M/);
+        // Codice fiscale e foto esclusi finché non li scegli; PIN segreto mai.
+        for (const absent of ['RSSMRA80B01G224X', 'SEGRETO-PIN']) assert.doesNotMatch(text, new RegExp(absent), absent);
+        // Anteprima dei dati inclusi, come nella scheda aziendale.
+        const preview = await tab.locator('[data-profile-pdf-preview]').textContent();
+        assert.match(preview, /profile_pdf_group_personal/); assert.match(preview, /Mario Rossi/); assert.doesNotMatch(preview, /SEGRETO-PIN|RSSMRA/);
         assert.deepEqual(await tab.evaluate(() => window.__card.native), ['profile-pdf']);
         assert.deepEqual(errors, []);
     } finally {await context.close();}
@@ -191,6 +198,29 @@ test('telefono: se Condividi fallisce, Scarica ricompare e scarica il PDF già p
         assert.equal(await button(tab, 'digital_card_pdf_download').isDisabled(), false);
         const {bytes, text} = await downloaded(tab);
         assert.ok(bytes.length > 1000); assert.match(text, /Mario Rossi/);
+        assert.deepEqual(errors, []);
+    } finally {await context.close();}
+});
+
+test('telefono: il ripiego vale per il singolo PDF — condivisione fallita, nuova selezione, nuovo PDF solo con Condividi', async () => {
+    const {context, tab, errors} = await open({share: true, phone: true, shareFail: true});
+    try {
+        await prepare(tab, 'digital_card_pdf_ready_share_only');
+        await button(tab, 'digital_card_pdf_share').tap();
+        await tab.waitForFunction(() => /^digital_card_pdf_unavailable/.test(document.querySelector('[data-digital-card-pdf] [role=status]')?.textContent || ''));
+        assert.equal(await button(tab, 'digital_card_pdf_download').isVisible(), true, 'ripiego sul PDF fallito');
+        // Cambio di selezione: il PDF viene azzerato e il ripiego con lui.
+        await tab.evaluate(() => {window.__card.shareFails = false;});
+        await tab.check('[data-pdf-group=fiscal]');
+        assert.equal(await status(tab), 'profile_pdf_selection_changed');
+        assert.equal(await button(tab, 'digital_card_pdf_download').isVisible(), false);
+        await prepare(tab, 'digital_card_pdf_ready_share_only');
+        assert.equal(await button(tab, 'digital_card_pdf_download').isVisible(), false, 'sul nuovo PDF resta solo Condividi');
+        assert.equal(await button(tab, 'digital_card_pdf_share').isVisible(), true);
+        assert.equal(await button(tab, 'digital_card_pdf_share').isDisabled(), false);
+        await button(tab, 'digital_card_pdf_share').tap();
+        await tab.waitForFunction(() => window.__card.shares.length === 2);
+        assert.equal(await button(tab, 'digital_card_pdf_download').isVisible(), false, 'condivisione riuscita: nessun ripiego');
         assert.deepEqual(errors, []);
     } finally {await context.close();}
 });
@@ -288,3 +318,27 @@ test('logout, account change and leaving the page remove the panel and the prepa
 });
 
 test('the collaudo made no external requests', () => {assert.deepEqual(externalRequests, []);});
+
+test('scheda PDF del profilo: layout dell\'azienda, caselle proprie e selezione che azzera il PDF', async () => {
+    const {context, tab, errors} = await open();
+    try {
+        assert.equal(await tab.locator('[data-digital-card-pdf].company-pdf-card').count(), 1);
+        assert.equal(await tab.locator('[data-digital-card-pdf] legend').textContent(), 'profile_pdf_legend');
+        const groups = await tab.$$eval('[data-pdf-group]', inputs => inputs.map(input => [input.dataset.pdfGroup, input.checked]));
+        assert.deepEqual(groups, [['personal', true], ['fiscal', false], ['phones', true], ['emails', true], ['addresses', true], ['custom', true], ['photo', false]]);
+        assert.equal(await tab.locator('[data-digital-card-pdf] button.company-profile-action').count(), 3);
+        await prepare(tab, 'digital_card_pdf_ready_download');
+        assert.ok(await tab.locator('[data-profile-pdf-preview] dd').count() > 0);
+        await tab.uncheck('[data-pdf-group=emails]');
+        assert.equal(await status(tab), 'profile_pdf_selection_changed');
+        assert.equal(await button(tab, 'digital_card_pdf_download').isDisabled(), true);
+        assert.equal(await tab.locator('[data-profile-pdf-preview] *').count(), 0);
+        await prepare(tab, 'digital_card_pdf_ready_download');
+        const {text} = await downloaded(tab);
+        assert.doesNotMatch(text, /mario@example\.invalid/); assert.match(text, /Mario Rossi/);
+        for (const key of ['personal', 'phones', 'addresses', 'custom']) await tab.uncheck(`[data-pdf-group=${key}]`);
+        await prepare(tab, 'digital_card_pdf_empty');
+        assert.equal(await button(tab, 'digital_card_pdf_download').isDisabled(), true);
+        assert.deepEqual(errors, []);
+    } finally {await context.close();}
+});

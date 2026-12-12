@@ -120,3 +120,26 @@ test('long cards paginate and revocation during generation prevents output', asy
     let checks = 0;
     await assert.rejects(generateDigitalCardPdf({title: 'Tessera digitale', photo: null, rows}, {...fonts, assertActive() {if (++checks > 3) throw Error('LOCKED');}}), /LOCKED/);
 });
+
+test('scheda PDF del profilo: gruppi propri, esclusioni sensibili e sezioni per l\'anteprima', () => {
+    const userData = {nome: 'Mario', cognome: 'Rossi', birth_date: '1980-02-01', birth_place: 'Roma', photoURL: 'https://example.invalid/p.png',
+        documenti: [{type: 'Codice Fiscale', cf_value: 'RSSMRA80B01G224X'}]};
+    const options = {contactPhones: [{number: '+39 333 000 0000', label: 'Casa'}], contactEmails: [{address: 'a@example.invalid'}],
+        userAddresses: [{address: 'Via Roma', civic: '1', cap: '00100', city: 'Roma', type: 'Casa'}, {address: ''}],
+        customFields: [{label: 'Taglia', type: 'text', value: 'M'}, {label: 'PIN', type: 'text', value: '1234', sensitivity: 'secret'},
+            {label: 'Cifrato', type: 'text', value: 'x', encrypted: true}, {label: 'Password', type: 'password', value: 'p'}, {label: 'Env', type: 'text', valueEnc: 'v', value: 'x'}]};
+    assert.deepEqual(model.PROFILE_PDF_DEFAULTS, {personal: true, fiscal: false, phones: true, emails: true, addresses: true, custom: true, photo: false});
+    const {model: pdf, sections} = model.buildProfilePdfModel(userData, model.PROFILE_PDF_DEFAULTS, options, 'data:image/png;base64,AA==');
+    assert.deepEqual(Object.keys(pdf), ['title', 'photo', 'rows']);
+    assert.equal(pdf.title, 'Tessera digitale'); assert.equal(pdf.photo, null, 'foto non scelta');
+    assert.deepEqual(sections.map(section => section.key), ['personal', 'phones', 'emails', 'addresses', 'custom']);
+    const values = pdf.rows.map(row => row.value);
+    assert.ok(values.includes('Mario Rossi') && values.includes('1980-02-01') && values.includes('Roma'));
+    assert.ok(values.includes('Via Roma 1, 00100 Roma') && values.includes('M'));
+    for (const absent of ['RSSMRA80B01G224X', '1234', 'x', 'p']) assert.ok(!values.includes(absent), absent);
+    assert.equal(pdf.rows.length, sections.reduce((sum, section) => sum + section.rows.length, 0));
+    const withAll = model.buildProfilePdfModel(userData, {...model.PROFILE_PDF_DEFAULTS, fiscal: true, photo: true}, options, 'data:image/png;base64,AA==');
+    assert.ok(withAll.model.rows.some(row => row.value === 'RSSMRA80B01G224X')); assert.equal(withAll.model.photo, 'data:image/png;base64,AA==');
+    assert.throws(() => model.buildProfilePdfModel(userData, {}, options), /CARD_PDF_EMPTY/);
+    assert.equal(model.buildProfilePdfModel(userData, {phones: true}, options, null, {phones: 'Telefoni'}).sections[0].title, 'Telefoni');
+});

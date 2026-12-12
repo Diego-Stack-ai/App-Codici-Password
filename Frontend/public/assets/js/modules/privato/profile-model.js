@@ -1,5 +1,5 @@
 export const PROFILE_TABS = Object.freeze([
-    'overview', 'personal', 'contacts', 'addresses', 'documents', 'digital-card'
+    'overview', 'personal', 'contacts', 'addresses', 'documents', 'digital-card', 'pdf-summary'
 ]);
 
 export const PROFILE_WIDGET_FIELD_LIMIT = 30;
