@@ -37,6 +37,22 @@ function isChunkedAttachment(attachment) {
         Array.isArray(attachment?.chunks) && attachment.chunks.length > 0;
 }
 
+// Only fixed labels and exact SDK codes may reach the diagnostic text.
+function failureStage(stage, error) {
+    const allowed = stage === 'Storage'
+        ? ['storage/unauthorized', 'storage/unauthenticated', 'storage/object-not-found',
+            'storage/retry-limit-exceeded', 'storage/canceled', 'storage/quota-exceeded']
+        : stage === 'scheda' || stage === 'elenco'
+            ? ['permission-denied', 'unauthenticated', 'unavailable'] : [];
+    const code = error?.code;
+    return allowed.includes(code) ? stage + ' · ' + code : stage;
+}
+
+function attachmentStatus(message = '') {
+    const status = document.getElementById('attachment-operation-status');
+    if (status) status.textContent = message;
+}
+
 export function initPrivateAttachmentModule(context) {
     mounted?.destroy();
     let destroyed = false;
@@ -56,6 +72,7 @@ export function initPrivateAttachmentModule(context) {
             for (const cleanup of cleanups) cleanup();
             cleanups.clear();
             if (mounted === mount) {
+                attachmentStatus();
                 if (document.body) document.body.style.overflow = '';
             }
         },
@@ -153,6 +170,8 @@ async function processFileUpload(input, mount = mounted, {initialMode = 'free', 
     }
 
     showToast(file.size > MAX_ATTACHMENT_BYTES ? 'Preparazione video a blocchi…' : 'Caricamento in corso...', 'info');
+    attachmentStatus();
+    let stage = 'chiave';
     const uploadedPaths = [];
     const uploadFeedback = file.size > MAX_ATTACHMENT_BYTES
         ? await beginLargeAttachmentUploadFeedback(file)
@@ -160,6 +179,7 @@ async function processFileUpload(input, mount = mounted, {initialMode = 'free', 
     try {
         const vaultKey = await ensureVaultKeyMaterial();
         if (!mount.active()) return;
+        stage = vaultKey ? 'cifratura' : 'chiave';
         if (file.size > MAX_ATTACHMENT_BYTES) {
             const attachmentRef = doc(collection(db, 'users', ownerId, 'accounts', accountId, 'attachments'));
             let lastProgress = 0;
@@ -170,10 +190,12 @@ async function processFileUpload(input, mount = mounted, {initialMode = 'free', 
                 onChunk: async chunk => {
                     if (!mount.active()) throw new Error('ATTACHMENT_UPLOAD_ABORTED');
                     const storagePath = `users/${ownerId}/accounts/${accountId}/attachments/${attachmentRef.id}/chunks/${String(chunk.index).padStart(4, '0')}.bin`;
+                    stage = 'Storage';
                     await uploadBytes(ref(storage, storagePath), chunk.blob, {
                         contentType: 'application/octet-stream',
                         customMetadata: {encrypted: 'v1', chunk: String(chunk.index)}
                     });
+                    stage = 'cifratura';
                     uploadedPaths.push(storagePath);
                     const progress = Math.floor(chunk.progress * 100);
                     uploadFeedback?.update(progress);
@@ -185,6 +207,7 @@ async function processFileUpload(input, mount = mounted, {initialMode = 'free', 
                 }
             });
             if (!mount.active()) throw new Error('ATTACHMENT_UPLOAD_ABORTED');
+            stage = 'scheda';
             await setDoc(attachmentRef, {
                 name: file.name,
                 type: resolvedMime || 'application/octet-stream',
@@ -198,12 +221,14 @@ async function processFileUpload(input, mount = mounted, {initialMode = 'free', 
             const storageRef = ref(storage, storagePath);
             const encryptedFile = await encryptAttachmentFile(file, vaultKey, {mimeType: resolvedMime});
             if (!mount.active()) return;
+            stage = 'Storage';
             await uploadBytes(storageRef, encryptedFile.blob, {
                 contentType: 'application/octet-stream',
                 customMetadata: { encrypted: 'v1' }
             });
             if (!mount.active()) return;
 
+            stage = 'scheda';
             await addDoc(collection(db, 'users', ownerId, 'accounts', accountId, 'attachments'), {
                 name: file.name,
                 storagePath,
@@ -216,13 +241,16 @@ async function processFileUpload(input, mount = mounted, {initialMode = 'free', 
         if (!mount.active()) return;
         uploadFeedback?.success();
         showToast('Allegato caricato!', 'success');
+        stage = 'elenco';
         await loadPrivateAttachments(mount);
     } catch (error) {
         await Promise.allSettled(uploadedPaths.map(storagePath => deleteObject(ref(storage, storagePath))));
         if (!mount.active()) return;
-        logError('UploadAttachment', error);
+        attachmentStatus('Caricamento · ' + failureStage(stage, error));
         uploadFeedback?.fail(error);
-        showToast(attachmentUploadErrorMessage(error), 'error');
+        showToast(stage === 'scheda' ? 'File trasferito. Salvataggio nella scheda non confermato.'
+            : file.size > MAX_ATTACHMENT_BYTES ? attachmentUploadErrorMessage(error)
+                : 'Caricamento non riuscito. Controlla il dettaglio in Allegati.', 'error');
     } finally {
         await uploadFeedback?.release();
         input.value = '';
@@ -254,7 +282,7 @@ export async function loadPrivateAttachments(mount = mounted) {
         if (mount.active()) renderAttachments(attachments, mount);
     } catch (error) {
         if (!mount.active()) return;
-        logError('LoadAttachments', error);
+        attachmentStatus('Allegati · ' + failureStage('elenco', error));
     }
 }
 
@@ -320,36 +348,46 @@ async function loadVisibleImagePreview(attachment, preview, mount) {
     if (!mount.active() || !attachment.storagePath || !attachment.encryption) return;
     const decision = decideAttachmentContent(attachment);
     if (decision.kind !== 'image') return;
+    let stage = 'chiave';
+    function unavailable(error) {
+        if (!mount.active()) return;
+        preview.textContent = 'Anteprima non disponibile · ' + failureStage(stage, error);
+        preview.classList.remove('attachment-preview-loading');
+        preview.classList.add('attachment-preview-unavailable');
+    }
     try {
         const vaultKey = await ensureVaultKeyMaterial();
+        if (!vaultKey) throw new Error('VAULT_KEY_REQUIRED');
         if (!mount.active()) return;
+        stage = 'Storage';
         const bytes = await getBytes(ref(storage, attachment.storagePath), 32 * 1024 * 1024 + 1024);
         if (!mount.active()) return;
+        stage = 'decifratura';
         const clear = mount.readOnly
             ? await decryptReceivedPrivateAttachment({ownerUid: mount.ownerId, accountId: mount.accountId,
                 attachment, recipientUid: mount.currentUid, vaultKeyMaterial: vaultKey, ciphertext: bytes})
             : await decryptAttachmentBytes(bytes, attachment.encryption, vaultKey);
         if (!mount.active()) {clear?.fill?.(0); return;}
+        stage = 'visualizzazione';
         const objectUrl = URL.createObjectURL(new Blob([clear], {type: decision.mimeType}));
         clear?.fill?.(0);
         mount.addCleanup(() => URL.revokeObjectURL(objectUrl));
         const image = createElement('img', {className: 'attachment-preview-image', src: objectUrl,
             alt: `Anteprima ${attachment.name || 'allegato'}`});
+        image.addEventListener('error', () => unavailable(), {once: true});
         image.onclick = () => openAttachment(attachment, mount);
         setChildren(preview, [image]);
         preview.classList.remove('attachment-preview-loading');
     } catch (error) {
-        if (!mount.active()) return;
-        preview.textContent = 'Anteprima non disponibile';
-        preview.classList.remove('attachment-preview-loading');
-        preview.classList.add('attachment-preview-unavailable');
-        logError('LoadAttachmentPreview', error);
+        unavailable(error);
     }
 }
 
 async function openAttachment(attachment, mount = mounted) {
     if (!mount?.active()) return;
     attachment = {...attachment, encryption: attachment.encryption ? {...attachment.encryption} : null};
+    attachmentStatus();
+    let stage = 'riferimento';
     try {
         if (!attachment.encryption) {
             if (mount.readOnly) throw new Error('SHARED_LEGACY_ATTACHMENT_UNSUPPORTED');
@@ -358,9 +396,12 @@ async function openAttachment(attachment, mount = mounted) {
         }
         const chunked = isChunkedAttachment(attachment);
         if (!chunked && !attachment.storagePath) throw new Error('Percorso allegato mancante.');
+        stage = 'chiave';
         const vaultKey = await ensureVaultKeyMaterial();
+        if (!vaultKey) throw new Error('VAULT_KEY_REQUIRED');
         if (!mount.active()) return;
         if (chunked) {
+            stage = 'decifratura';
             const fileKeyBytes = mount.readOnly
                 ? await unwrapReceivedAttachmentFileKey({
                     ownerUid: mount.ownerId, accountId: mount.accountId, attachment,
@@ -370,6 +411,7 @@ async function openAttachment(attachment, mount = mounted) {
             try {
                 const {openChunkedDecryptedAttachment} = await import('../shared/chunked-attachment-security.js');
                 if (!mount.active()) return;
+                stage = 'video a blocchi';
                 await openChunkedDecryptedAttachment({
                     attachment,
                     fileKeyBytes,
@@ -381,8 +423,10 @@ async function openAttachment(attachment, mount = mounted) {
             }
             return;
         }
+        stage = 'Storage';
         const bytes = await getBytes(ref(storage, attachment.storagePath), 32 * 1024 * 1024 + 1024);
         if (!mount.active()) return;
+        stage = 'decifratura';
         const clear = mount.readOnly
             ? await decryptReceivedPrivateAttachment({
                 ownerUid: mount.ownerId,
@@ -394,10 +438,12 @@ async function openAttachment(attachment, mount = mounted) {
             })
             : await decryptAttachmentBytes(bytes, attachment.encryption, vaultKey);
         if (!mount.active()) return;
+        stage = 'visualizzazione';
         openDecryptedAttachment(clear, attachment);
     } catch (error) {
         if (!mount.active()) return;
-        logError('OpenEncryptedAttachment', error);
+        logError('OpenEncryptedAttachment', failureStage(stage, error));
+        attachmentStatus('Apertura · ' + failureStage(stage, error));
         const pending = ['SHARED_ATTACHMENT_KEY_PENDING', 'SHARING_IDENTITY_NOT_PERSISTED',
             'SHARING_PUBLIC_IDENTITY_MISSING'].includes(error?.message);
         const unsupported = error?.message === 'ATTACHMENT_LARGE_PREVIEW_UNSUPPORTED';
