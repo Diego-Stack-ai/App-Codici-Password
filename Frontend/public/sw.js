@@ -1,4 +1,4 @@
-const CACHE_NAME = 'codex-shell-v1.2.302';
+const CACHE_NAME = 'codex-shell-v1.2.303';
 const APP_CACHE_PREFIX = 'codex-';
 
 importScripts('./offline-assets.js');

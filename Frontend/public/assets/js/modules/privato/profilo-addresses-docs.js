@@ -1,3 +1,4 @@
+import {utilityCard} from '../shared/utility-card.js';
 /**
  * PROFILO PRIVATO — ADDRESSES & DOCUMENTS MODULE (V1.0)
  * Render di indirizzi, utenze e documenti del profilo privato.
@@ -161,29 +162,20 @@ function _renderUtilitiesInCard(utils, list, addrIdx) {
         setChildren(list, createElement('span', { className: 'card-no-data', textContent: t('no_utilities') }));
         return;
     }
-    const items = utils.map((u, uIdx) => createElement('div', { className: 'card-utility-item' }, [
-        createElement('div', { className: 'card-utility-header' }, [
-            createElement('span', { className: 'data-label', textContent: u.type }),
-            createElement('div', { className: 'card-actions-row' }, [
-                createElement('button', { className: 'btn-edit-section', dataset: { action: 'edit-utility', idx: addrIdx, uidx: uIdx } }, [
-                    createElement('span', { className: 'material-symbols-outlined notranslate', textContent: 'edit' })
-                ]),
-                createElement('button', { className: 'btn-edit-section btn-delete', dataset: { action: 'delete-utility', idx: addrIdx, uidx: uIdx } }, [
-                    createElement('span', { className: 'material-symbols-outlined notranslate', textContent: 'delete' })
-                ])
-            ])
-        ]),
-        createElement('div', { className: 'field-value-row' }, [
-            createElement('span', { className: 'data-value', textContent: u.value }),
-            createCopyBtn(u.value)
-        ]),
-        createElement('div', {className: u.linkedAccountId ? 'profile-account-actions' : ''}, [
+    const items = utils.map((u, uIdx) => utilityCard({
+        label: u.type,
+        value: createElement('span', {className: 'data-value', textContent: u.value}),
+        copy: createCopyBtn(u.value),
+        edit: {dataset: {action: 'edit-utility', idx: addrIdx, uidx: uIdx}},
+        remove: {dataset: {action: 'delete-utility', idx: addrIdx, uidx: uIdx}},
+        linked: Boolean(u.linkedAccountId),
+        actions: [
             createLinkedAccountButton(u,
                 () => _callbacks.openLinkedAccount(u.linkedAccountId,u.linkedAccountCompanyId),
                 () => _callbacks.connectUtilityAccount({...u,parentAddressId:_getState().userAddresses[addrIdx].id},_callbacks.syncData)),
             ...accountManagementButtons(u,'utility',_getState().userAddresses[addrIdx].id)
-        ])
-    ]));
+        ]
+    }));
     setChildren(list, items);
 }
 

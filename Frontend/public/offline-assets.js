@@ -280,6 +280,7 @@ self.__OFFLINE_ASSETS = [
   "assets/js/modules/shared/image-crop-editor.js",
   "assets/js/modules/shared/manage-mode.js",
   "assets/js/modules/shared/profile-account-management.js",
+  "assets/js/modules/shared/utility-card.js",
   "assets/js/modules/shared/push-manager.js",
   "assets/js/modules/shared/qr_code_utils-v2.js",
   "assets/js/modules/shared/qr_code_utils.js",

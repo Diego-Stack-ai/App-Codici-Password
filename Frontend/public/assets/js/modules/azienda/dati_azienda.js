@@ -1,7 +1,8 @@
+import {utilityCard} from '../shared/utility-card.js';
 import { readErrorMessage } from '../shared/read-error-message.js';
 import { buildCompanyVCard as buildVCard } from './company-vcard.js';
-import { profileAccountUrl } from '../privato/profile-model.js';
-import { initCompanyProfile, connectCompanyContact } from './company-profile-ui.js';
+import { companyAccountReferences } from './company-profile-model.js';
+import { initCompanyProfile, companyAccountActions, copyButton } from './company-profile-ui.js';
 import { decryptRequiredValue } from '../core/crypto-utils.js';
 /**
  * DATI AZIENDA MODULE (V5.0 ADAPTER)
@@ -9,10 +10,10 @@ import { decryptRequiredValue } from '../core/crypto-utils.js';
  * - Entry Point: initDatiAzienda(user)
  */
 
-import { auth, db } from '../../firebase-config.js?v=1.2.302';
-import { doc, updateDoc, runTransaction } from "/assets/js/vendor/firebase-runtime.js";
+import { auth, db } from '../../firebase-config.js?v=1.2.303';
+import { doc, updateDoc, runTransaction, deleteField } from "/assets/js/vendor/firebase-runtime.js";
 import { createElement, setChildren, clearElement } from '../../dom-utils.js';
-import { showToast } from '../../ui-core-v129.js';
+import { showToast, showConfirmModal } from '../../ui-core-v129.js';
 import { t } from '../../translations.js';
 import { logError } from '../../utils.js';
 import {getCompany, getCompanyConfirmed} from '../data/vault-repository.js';
@@ -328,41 +329,105 @@ function setupLocations(data) {
 
 function locationUtilities(company, location) {
     const uid = currentUid, companyId = currentAziendaId;
-    const ownerActive = () => auth.currentUser?.uid === uid && companyId === currentAziendaId;
-    const box = createElement('div', {className:'data-display-group'});
-    for (const utility of (company.siteUtilities || []).filter(item => item.siteId === location.siteId)) {
-        const value = createElement('span', {className:'data-value', textContent:'…'});
-        ensureVaultKeyMaterial().then(key => decryptRequiredValue(utility.value,key)).then(clear => {
-            if (ownerActive()) value.textContent = clear;
-        }).catch(() => { value.textContent = 'Utenza non disponibile'; });
-        const linked = Boolean(utility.linkedAccountId);
-        box.append(createElement('span',{className:'view-label',textContent:utility.label}), value,
-            createElement('button',{type:'button',className:'btn-mini-section-action',
-                textContent:t(linked ? 'company_open_linked_account' : 'company_link_or_create_account'),
-                onclick:() => {
-                    if (!ownerActive()) return;
-                    if (linked) window.location.href = profileAccountUrl(utility.linkedAccountId,utility.linkedAccountCompanyId);
-                    else connectCompanyContact(utility,companyId,'utility');
-                }}));
+    const ref = doc(db, 'users', uid, 'aziende', companyId);
+    const box = createElement('div', {className: 'card-utility-list'});
+    const ownerActive = () => auth.currentUser?.uid === uid && companyId === currentAziendaId && box.isConnected;
+    const reload = () => ownerActive() && loadData(uid, {afterWrite: true});
+    const label = createElement('input', {required: true, maxLength: 80, placeholder: 'Tipo di utenza (POD, PDR…)', 'aria-label': 'Tipo di utenza'});
+    const code = createElement('input', {required: true, maxLength: 200, placeholder: 'Codice utenza', 'aria-label': 'Codice utenza'});
+    const save = createElement('button', {type: 'submit', className: 'company-profile-action', textContent: t('save')});
+    const cancel = createElement('button', {type: 'button', className: 'company-profile-action', textContent: t('cancel'),
+        onclick: () => { form.reset(); form.classList.add('hidden'); editing = null; }});
+    const form = createElement('form', {className: 'utility-editor hidden', autocomplete: 'off'}, [label, code, save, cancel]);
+    let editing = null;
+
+    function startEdit(item, clear) {
+        if (!ownerActive() || save.disabled) return;
+        editing = item;
+        label.value = item?.label || '';
+        code.value = clear;
+        form.classList.remove('hidden');
+        label.focus();
     }
-    const label = createElement('input',{required:true,maxLength:80,placeholder:'Tipo di utenza (POD, PDR…)','aria-label':'Tipo di utenza'});
-    const code = createElement('input',{required:true,maxLength:200,placeholder:'Codice utenza','aria-label':'Codice utenza'});
-    const save = createElement('button',{type:'submit',className:'btn-mini-section-action',textContent:t('save')});
-    const form = createElement('form',{className:'hidden'},[label,code,save]);
-    const add = createElement('button',{type:'button',className:'btn-mini-section-action',textContent:t('add_utility'),
-        onclick:() => {form.classList.toggle('hidden'); if (!form.classList.contains('hidden')) label.focus();}});
-    form.addEventListener('submit',async event => {
+
+    function checkedUtilities(data, item) {
+        const items = data.siteUtilities || [];
+        const matches = items.filter(entry => entry.id === item.id);
+        const fields = ['siteId', 'label', 'value', 'linkedAccountId', 'linkedAccountCompanyId'];
+        if (!item.id || matches.length !== 1 || fields.some(field => matches[0][field] !== item[field])) {
+            throw new Error('Utenza modificata. Ricarica la pagina.');
+        }
+        return items;
+    }
+
+    async function removeUtility(item) {
+        if (!await showConfirmModal(t('confirm_delete_title'), t('confirm_delete_item'), t('delete'), t('cancel'))) return;
+        if (!ownerActive()) return;
+        try {
+            await runTransaction(db, async tx => {
+                const data = (await tx.get(ref)).data();
+                if (!ownerActive() || !data || data.isArchived) throw new Error();
+                const items = checkedUtilities(data, item);
+                if (item.linkedAccountId) {
+                    const path = item.linkedAccountCompanyId ? ['aziende', item.linkedAccountCompanyId] : [];
+                    const target = doc(db, 'users', uid, ...path, 'accounts', item.linkedAccountId);
+                    const account = await tx.get(target);
+                    if (!ownerActive()) throw new Error();
+                    if (account.exists()) {
+                        const links = companyAccountReferences(account.data(), {companyId, type: 'utility', id: item.id}, true);
+                        tx.update(target, {linkedCompanyProfileFields: links, linkedCompanyProfileField: links[0] || deleteField()});
+                    }
+                }
+                tx.update(ref, {siteUtilities: items.filter(entry => entry.id !== item.id)});
+            });
+            await reload();
+        } catch {
+            showToast(t('error_config_save'), 'error');
+        }
+    }
+
+    for (const item of (company.siteUtilities || []).filter(entry => entry.siteId === location.siteId)) {
+        const value = createElement('span', {className: 'data-value', textContent: '…'});
+        const copy = copyButton(() => ownerActive() && value.textContent);
+        copy.disabled = true;
+        const card = utilityCard({
+            label: item.label, value, copy,
+            edit: {disabled: true, onclick: () => startEdit(item, value.textContent)},
+            remove: {onclick: () => removeUtility(item)},
+            linked: Boolean(item.linkedAccountId),
+            actions: companyAccountActions(item, 'utility', companyId, reload)
+        });
+        box.append(card);
+        ensureVaultKeyMaterial().then(key => decryptRequiredValue(item.value, key)).then(clear => {
+            if (!ownerActive()) return;
+            value.textContent = clear;
+            copy.disabled = false;
+            card.querySelector('.btn-edit-section').disabled = false;
+        }).catch(() => { value.textContent = 'Utenza non disponibile'; });
+    }
+    const add = createElement('button', {type: 'button', className: 'btn-upload-trigger profile-add-trigger',
+        onclick: () => startEdit(null, '')}, [
+        createElement('span', {className: 'material-symbols-outlined notranslate', textContent: 'add_circle'}),
+        createElement('span', {textContent: t('add_utility')})
+    ]);
+    form.addEventListener('submit', async event => {
         event.preventDefault();
         if (save.disabled || !ownerActive() || !label.value.trim() || !code.value.trim()) return;
-        save.disabled = true;
+        save.disabled = cancel.disabled = true;
         try {
-            const item = {id:crypto.randomUUID(),siteId:location.siteId,label:label.value.trim(),
-                value:await encrypt(code.value.trim(),await ensureVaultKeyMaterial())};
+            const item = {id: crypto.randomUUID(), siteId: location.siteId, label: label.value.trim(),
+                value: await encrypt(code.value.trim(), await ensureVaultKeyMaterial())};
             const persistentSiteId = crypto.randomUUID();
-            const ref = doc(db,'users',uid,'aziende',companyId);
+
             await runTransaction(db,async tx => {
                 const companyNow = (await tx.get(ref)).data();
                 if (!ownerActive() || !companyNow || companyNow.isArchived) throw Error();
+                if (editing) {
+                    const updated = checkedUtilities(companyNow, editing);
+                    tx.update(ref, {siteUtilities: updated.map(entry => entry.id === editing.id
+                        ? {...entry, label: item.label, value: item.value} : entry)});
+                    return;
+                }
                 if (location.siteId !== 'legal') {
                     const sites = companyNow.altreSedi || [];
                     const idx = sites.findIndex((site,index) => (site.id || 'sede-'+index) === location.siteId);
@@ -377,10 +442,13 @@ function locationUtilities(company, location) {
                 tx.update(ref,{siteUtilities:[...(companyNow.siteUtilities || []),item]});
             });
             if (ownerActive()) await loadData(uid,{afterWrite:true});
-        } catch { showToast('Salvataggio utenza non riuscito','error'); }
-        finally { save.disabled = false; }
+        } catch {
+            showToast(t('error_config_save'), 'error');
+        } finally {
+            save.disabled = cancel.disabled = false;
+        }
     });
-    box.append(add,form);
+    box.append(add, form);
     return box;
 }
 
