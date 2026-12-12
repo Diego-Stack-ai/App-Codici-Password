@@ -527,16 +527,6 @@ html:not(.dark) .hero-profile-header .saetta-drop {
     color: white;
 }
 
-.btn-edit-section.btn-delete {
-    background: rgba(239, 68, 68, 0.1);
-    color: var(--status-error);
-}
-
-.btn-edit-section.btn-delete:hover {
-    background: var(--status-error);
-    color: white;
-}
-
 .btn-upload-trigger {
     width: 100%;
     margin-top: 0.75rem;

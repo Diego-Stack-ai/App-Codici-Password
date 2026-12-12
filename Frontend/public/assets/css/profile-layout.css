@@ -348,3 +348,13 @@
     align-items: center;
     margin-bottom: 0.25rem;
 }
+
+.btn-edit-section.btn-delete {
+    background: rgba(239, 68, 68, 0.1);
+    color: var(--status-error);
+}
+
+.btn-edit-section.btn-delete:hover {
+    background: var(--status-error);
+    color: white;
+}

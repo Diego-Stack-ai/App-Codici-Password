@@ -957,10 +957,6 @@ body[data-ui-revision] .company-profile-action.profile-account-connect {
     color: var(--accent);
     cursor: pointer;
 }
-.company-location-list .btn-delete {
-    background: rgba(239, 68, 68, .1);
-    color: var(--status-error);
-}
 .company-location-list .profile-account-connect,
 .company-location-list .profile-add-trigger {
     width: 100%;
