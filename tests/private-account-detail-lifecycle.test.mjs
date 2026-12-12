@@ -237,3 +237,40 @@ test('shared read-only detail queries the authorized owner attachment collection
 test('private sharing detail remains read-only', () => {
     assert.doesNotMatch(sharing, /runTransaction|showConfirmModal|revokeRecipient|updateDoc|deleteDoc/);
 });
+
+test('private attachment failures expose only the stage and allowlisted codes until account switch', async () => {
+    for (const [step, code, label] of [
+        ['ensureVaultKeyMaterial', 'private', 'chiave'],
+        ['encryptAttachmentFile', 'private', 'cifratura'],
+        ['uploadBytes', 'storage/unauthorized', 'Storage · storage/unauthorized'],
+        ['uploadBytes', 'storage/unauthorized/private', 'Storage'],
+        ['addDoc', 'permission-denied', 'scheda · permission-denied'],
+        ['addDoc', 'private', 'scheda']
+    ]) {
+        const f = attachmentFixture();
+        const status = f.nodes['attachment-operation-status'] = {textContent: ''};
+        f.init();
+        f.context[step] = async () => { throw Object.assign(Error('private name/path/key'), {code}); };
+        await f.nodes['input-file'].onchange();
+        assert.equal(status.textContent, 'Caricamento · ' + label);
+        f.init('B');
+        assert.equal(status.textContent, '');
+    }
+});
+
+test('opening diagnostics discard private error details and clear on retry', async () => {
+    const f = attachmentFixture();
+    const status = f.nodes['attachment-operation-status'] = {textContent: ''};
+    const logs = [];
+    f.context.logError = (...args) => logs.push(args);
+    f.init();
+    const encrypted = {...attachment, encryption: {version: 1}};
+    const read = f.context.getBytes;
+    f.context.getBytes = async () => { throw Object.assign(Error('private URL'), {code:'storage/object-not-found'}); };
+    await f.context.openAttachment(encrypted);
+    assert.equal(status.textContent, 'Apertura · Storage · storage/object-not-found');
+    assert.deepEqual(logs, [['OpenEncryptedAttachment', 'Storage · storage/object-not-found']]);
+    f.context.getBytes = read;
+    await f.context.openAttachment(encrypted);
+    assert.equal(status.textContent, '');
+});

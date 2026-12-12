@@ -1,11 +1,11 @@
 import {frameMediaLifetime} from '../core/vault-frame-client.js';
 async function manageLinkedAccount(action, context, reload) {
     try {
-        const management = await import('../shared/profile-account-management.js?v=1.2.302');
+        const management = await import('../shared/profile-account-management.js?v=1.2.303');
         await management[action](context, reload);
     } catch { showToast(t('company_accounts_load_error'), 'error'); }
 }
-import { auth, db } from '../../firebase-config.js?v=1.2.302';
+import { auth, db } from '../../firebase-config.js?v=1.2.303';
 import { onAuthStateChanged } from '/assets/js/vendor/firebase-runtime.js';
 import { doc, runTransaction, deleteField, updateDoc } from '/assets/js/vendor/firebase-runtime.js';
 import { createElement, setChildren } from '../../dom-utils.js';
@@ -28,7 +28,7 @@ const editUrl = id => `modifica_azienda.html?id=${encodeURIComponent(id)}`;
 function miniButton(label, icon, onclick) {
     return createElement('button',{type:'button',className:'profile-contact-mini',title:label,'aria-label':label,onclick},[createElement('span',{className:'material-symbols-outlined notranslate',textContent:icon})]);
 }
-function copyButton(getValue) {
+export function copyButton(getValue) {
     return miniButton(t('common_copy'), 'content_copy', async () => { try { const value = await getValue(); if (!value) return; await navigator.clipboard.writeText(value); showToast(t('copied'), 'success'); } catch { showToast(t('common_copy_vault_error'), 'error'); } });
 }
 function secretField(label, read) {
@@ -92,6 +92,26 @@ export async function connectCompanyContact(contact, companyId, type) {
         }});
     } catch { showToast(t('company_accounts_load_error'), 'error'); }
 }
+export function companyAccountActions(contact, type, companyId, reload) {
+    const context = {contact, type, sourceCompanyId: companyId};
+    if (!contact.linkedAccountId) {
+        const connect = button(t('company_link_or_create_account'), () => connectCompanyContact(contact, companyId, type));
+        connect.classList.add('profile-contact-connect', 'profile-account-connect');
+        return [connect];
+    }
+    const open = button(t('company_open_linked_account'), () => {
+        window.location.href = profileAccountUrl(contact.linkedAccountId, contact.linkedAccountCompanyId || '');
+    });
+    open.classList.add('profile-contact-connect', 'profile-account-primary');
+    readLinkedAccountName(contact).then(name => {
+        if (name && open.isConnected) open.textContent = formatTranslation('company_open_named_account', {name});
+    }).catch(() => {});
+    const change = button(t('company_change_account'), () => manageLinkedAccount('changeProfileAccount', context, reload));
+    const unlink = button(t('company_unlink_account'), () => manageLinkedAccount('unlinkProfileAccount', context, reload));
+    for (const action of [change, unlink]) action.classList.add('profile-contact-connect', 'profile-account-manage');
+    return [open, change, unlink];
+}
+
 export function renderCompanyContacts(data, companyId, reload) {
     const contacts = companyProfileContacts(data);
     const card = (contact,type) => {
@@ -111,14 +131,7 @@ export function renderCompanyContacts(data, companyId, reload) {
             }
         }
         if (contact.note) fields.push(createElement('div',{className:'company-contact-note'},[text(t('notes'),'view-label'),text(contact.note)]));
-        const actions = contact.linkedAccountId ? [button(t('company_open_linked_account'),()=>{window.location.href=profileAccountUrl(contact.linkedAccountId,contact.linkedAccountCompanyId||'');}),button(t('company_change_account'),()=>manageLinkedAccount('changeProfileAccount',{contact,type,sourceCompanyId:companyId},reload)),button(t('company_unlink_account'),()=>manageLinkedAccount('unlinkProfileAccount',{contact,type,sourceCompanyId:companyId},reload))] : [button(t('company_link_or_create_account'),()=>connectCompanyContact(contact,companyId,type))];
-        actions.forEach(action=>action.classList.add('profile-contact-connect'));
-        if (contact.linkedAccountId) actions.slice(1).forEach(action=>action.classList.add('profile-account-manage'));
-        else actions.forEach(action=>action.classList.add('profile-account-connect'));
-        if (contact.linkedAccountId) {
-            actions[0].classList.add('profile-account-primary');
-            readLinkedAccountName(contact).then(name=>{if(name && actions[0].isConnected) actions[0].textContent=formatTranslation('company_open_named_account',{name});}).catch(()=>{});
-        }
+        const actions = companyAccountActions(contact, type, companyId, reload);
         fields.push(createElement('div',{className:contact.linkedAccountId?'company-contact-actions profile-account-actions':'company-contact-actions'},actions));
         const header = createElement('div',{className:'profile-contact-header'},[text(contact.label,'profile-contact-label'),Object.assign(miniButton(t('company_edit_contact'),'edit',()=>{window.location.href=editUrl(companyId)+(type==='email'?'#section-email':'');}),{className:'profile-contact-mini company-item-edit'})]);
         return createElement('article',{className:'company-contact-card profile-contact-card'},[header,createElement('div',{className:'profile-contact-fields'},fields.slice(1))]);
@@ -206,7 +219,7 @@ export function initCompanyProfile(data, companyId, {buildVCard, reload, openQRZ
         const lifetime = frameMediaLifetime({signal: new AbortController().signal, requireUnlocked: false});
         const value = buildVCard({...data, qrConfig: config});
         const isCurrent = () => lifetime.valid() && ownerUid && auth.currentUser?.uid === ownerUid && qr.isConnected && opener?.isConnected;
-        return import('../shared/contact-export.js?v=1.2.302').then(module => {
+        return import('../shared/contact-export.js?v=1.2.303').then(module => {
             if (isCurrent()) return module.openContactExport({value, holder: {company: true, companyName: data.ragioneSociale},
                 mode, opener, isCurrent, signal: lifetime.signal, target: {scope: 'company-vcard', companyId}});
         }).catch(() => {if (isCurrent()) showToast(t('contact_export_failed'), 'error');}).finally(() => lifetime.dispose());

@@ -948,21 +948,21 @@
       "reason": "esiti ed errori"
     },
     {
-      "file": "profilo_privato.css",
+      "file": "profile-layout.css",
       "selector": ".btn-edit-section.btn-delete",
       "prop": "background",
       "value": "rgba(239, 68, 68, 0.1)",
       "reason": "comandi che cancellano o fanno uscire"
     },
     {
-      "file": "profilo_privato.css",
+      "file": "profile-layout.css",
       "selector": ".btn-edit-section.btn-delete",
       "prop": "color",
       "value": "var(--status-error)",
       "reason": "comandi che cancellano o fanno uscire"
     },
     {
-      "file": "profilo_privato.css",
+      "file": "profile-layout.css",
       "selector": ".btn-edit-section.btn-delete:hover",
       "prop": "background",
       "value": "var(--status-error)",
