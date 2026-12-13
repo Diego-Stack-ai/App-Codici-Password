@@ -806,7 +806,8 @@ for(const framed of [true,false])for(const destination of ['editor','recipients'
   const wrong=samples.filter(x=>x.selected.some(d=>d!=='health')||x.panels.some(d=>d!=='health'));
   await ui().evaluate(()=>__rulesPaintProbe.release());await wait('regole_scadenze.html');
   assert.deepEqual(wrong,[],'no incorrect tab or content during real Back initialization');
-  assert.equal(ui().url(),selectedUrl);assert.equal(await ui().locator('#deadline-panel-health').isVisible(),true);
+  assert.equal(ui().url(),selectedUrl);
+  await ui().locator('#deadline-panel-health').waitFor({state:'visible',timeout:5000});
   await ui().locator('#header-left button.btn-icon-header').click();await wait('impostazioni.html');
   await ui().locator('#header-left button.btn-icon-header').click();await wait('home_page.html');
   if(framed)await intact(f);await noRuleWrites(f);assert.deepEqual(f.paintErrors,[]);

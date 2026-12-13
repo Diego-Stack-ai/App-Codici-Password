@@ -351,7 +351,12 @@ async function bootstrapMain() {
                     if (!VAULT_FRAME_ENABLED) return;
                     const {startVaultFrame} = await import('./modules/core/vault-frame-production.js');
                     if (!gate.active(authAttempt) || !await authSessionFence.isCurrent(fenceTicket)) return;
-                    await startVaultFrame({user, securityManager: securityModules[0], fenceTicket});
+                    await startVaultFrame({
+                        user,
+                        securityManager: securityModules[0],
+                        fenceTicket,
+                        unlockFunctions: firebaseRuntime.vaultUnlockFunctions
+                    });
                     return;
                 }
 

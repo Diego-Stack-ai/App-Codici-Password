@@ -136,7 +136,7 @@ function pinAnchor(transaction, r, FieldValue, generation, envelope, verifier) {
     transaction.set(r.anchorRef, {schemaVersion: SCHEMA_VERSION, generation, envelope, verifier, pinnedAt: FieldValue.serverTimestamp()});
 }
 
-async function registerVaultAuth(request, {db, FieldValue, now = Date.now}) {
+async function registerVaultAuth(request, {db, FieldValue, now = Date.now, requireTrustedReference = false}) {
     const uid = sessionOf(request, {now, secondFactor: true});
     const operationId = operationIdOf(request.data);
     const authHash = authHashOf(request.data?.authKey);
@@ -150,6 +150,7 @@ async function registerVaultAuth(request, {db, FieldValue, now = Date.now}) {
             transaction.get(r.recoveryRef)]);
         if (current.exists) {
             const stored = current.data();
+            if (stored.unlockMode === 'secret-key') return {reject: ['failed-precondition', 'VAULT_LEGACY_WRITE_DISABLED']};
             if (sameHash(stored.authHash, authHash)) return {result: {generation: stored.generation, alreadyRegistered: true, contested: stored.contested === true}};
             // Una chiave diversa contesta la registrazione: da qui le modifiche alla busta sono
             // bloccate (mai l'apertura) finché il titolare non la annulla con un codice di recupero.
@@ -170,8 +171,21 @@ async function registerVaultAuth(request, {db, FieldValue, now = Date.now}) {
             audit(transaction, r.auditRef, FieldValue, 'vault-auth-rejected', {actorUid: uid, context: 'digest-mismatch'});
             return {reject: ['failed-precondition', 'ENVELOPE_DIGEST_MISMATCH']};
         }
+        if (requireTrustedReference) {
+            // Provisioning is a separate operation. Never seed this reference from the
+            // registration request or the client-writable legacy document.
+            const reference = await transaction.get(db.collection('vaultRegistrationReferences').doc(uid));
+            const trusted = reference.exists ? reference.data() : null;
+            if (trusted?.schemaVersion !== 1) {
+                return {reject: ['failed-precondition', 'VAULT_REGISTRATION_REFERENCE_REQUIRED']};
+            }
+            if (!sameHash(trusted.authHash, authHash) || !sameHash(trusted.envelopeDigest, digest) ||
+                !sameHash(trusted.verifierDigest, envelopeDigest(verifier))) {
+                return {reject: ['permission-denied', 'VAULT_REGISTRATION_REFERENCE_MISMATCH']};
+            }
+        }
         transaction.set(r.envelopeRef, {schemaVersion: SCHEMA_VERSION, generation: 1, envelope, verifier, authHash,
-            authVersion: AUTH_VERSION, origin: 'registered', registeredAt: FieldValue.serverTimestamp(),
+            authVersion: AUTH_VERSION, unlockMode: 'legacy', origin: 'registered', registeredAt: FieldValue.serverTimestamp(),
             updatedAt: FieldValue.serverTimestamp(), lastOperationId: operationId,
             contested: false, contestCodeHashes: contestSnapshot(recovery)});
         pinAnchor(transaction, r, FieldValue, 1, envelope, verifier);
@@ -197,8 +211,11 @@ async function initializeVaultEnvelope(request, {db, FieldValue, now = Date.now}
         if (current.exists) return {reject: ['failed-precondition', 'ALREADY_INITIALIZED']};
         // Una busta già presente nella posizione precedente va registrata, non sostituita.
         if (legacy.exists && legacy.data().vaultKeyEnvelope) return {reject: ['failed-precondition', 'LEGACY_ENVELOPE_EXISTS']};
+        if (legacy.exists && Object.hasOwn(legacy.data(), 'verifier')) {
+            return {reject: ['failed-precondition', 'LEGACY_VERIFIER_EXISTS']};
+        }
         transaction.set(r.envelopeRef, {schemaVersion: SCHEMA_VERSION, generation: 1, envelope, verifier, authHash,
-            authVersion: AUTH_VERSION, origin: 'initialized', registeredAt: FieldValue.serverTimestamp(),
+            authVersion: AUTH_VERSION, unlockMode: 'legacy', origin: 'initialized', registeredAt: FieldValue.serverTimestamp(),
             updatedAt: FieldValue.serverTimestamp(), lastOperationId: operationId,
             contested: false, contestCodeHashes: contestSnapshot(recovery)});
         pinAnchor(transaction, r, FieldValue, 1, envelope, verifier);
@@ -229,6 +246,7 @@ async function guardedCurrent(transaction, r, FieldValue, uid, authHash, expecte
     const snapshot = await transaction.get(r.envelopeRef);
     if (!snapshot.exists) return {reject: ['failed-precondition', 'NOT_REGISTERED']};
     const current = snapshot.data();
+    if (current.unlockMode === 'secret-key') return {reject: ['failed-precondition', 'VAULT_LEGACY_WRITE_DISABLED']};
     // Registrazione contestata: nessuna modifica, nemmeno con la prova corrente.
     if (current.contested === true) {
         audit(transaction, r.auditRef, FieldValue, 'vault-auth-rejected', {actorUid: uid, context: 'registration-contested'});
@@ -275,6 +293,7 @@ async function readVaultEnvelopeHistory(request, {db, FieldValue, now = Date.now
         const [current, history, anchor] = await Promise.all([transaction.get(r.envelopeRef), transaction.get(r.historyCollection),
             transaction.get(r.anchorRef)]);
         if (!current.exists) fail('failed-precondition', 'NOT_REGISTERED');
+        if (current.data().unlockMode === 'secret-key') fail('failed-precondition', 'VAULT_LEGACY_HISTORY_DISABLED');
         const entries = history.docs.map(entry => entry.data()).filter(entry => Number.isSafeInteger(entry?.generation))
             .sort((a, b) => b.generation - a.generation)
             .map(entry => ({generation: entry.generation, envelope: entry.envelope, verifier: entry.verifier, reason: entry.reason,
@@ -337,6 +356,7 @@ async function resolveVaultAuthContest(request, {db, FieldValue, now = Date.now}
             transaction.get(r.historyCollection), transaction.get(r.anchorRef)]);
         if (!snapshot.exists) return {reject: ['failed-precondition', 'NOT_REGISTERED']};
         const current = snapshot.data();
+        if (current.unlockMode === 'secret-key') return {reject: ['failed-precondition', 'VAULT_LEGACY_WRITE_DISABLED']};
         if (current.contested !== true) return {reject: ['failed-precondition', 'NOT_CONTESTED']};
         if (current.generation !== expectedGeneration) return {reject: ['aborted', 'GENERATION_CHANGED']};
         const allowed = Array.isArray(current.contestCodeHashes) ? current.contestCodeHashes : [];
@@ -372,6 +392,30 @@ async function resolveVaultAuthContest(request, {db, FieldValue, now = Date.now}
     return outcome.result;
 }
 
+
+async function readVaultUnlockState(request, {db}) {
+    const uid = request?.auth?.uid;
+    if (typeof uid !== 'string' || !uid) fail('unauthenticated', 'AUTH_REQUIRED');
+    const snapshot = await db.collection('vaultEnvelopes').doc(uid).get();
+    const state = snapshot.exists ? snapshot.data() : null;
+    if (state?.schemaVersion !== SCHEMA_VERSION || !positiveInteger(state.generation)) {
+        fail('failed-precondition', 'VAULT_UNLOCK_STATE_INVALID');
+    }
+    if (state.unlockMode === 'legacy' && validEnvelope(state.envelope) && validVerifier(state.verifier)) {
+        return {uid, mode: 'legacy'};
+    }
+    const envelope = state.secretKeyEnvelope;
+    if (state.unlockMode !== 'secret-key' || state.secretKeyEnvelopeGeneration !== state.generation ||
+        !exactKeys(envelope, ['version', 'type', 'salt', 'iv', 'wrappedKey']) ||
+        envelope.version !== 1 || envelope.type !== 'vault-secret-key-envelope' ||
+        !base64Field(envelope.salt, 24, 24) || !base64Field(envelope.iv, 16, 16) ||
+        !base64Field(envelope.wrappedKey, 64, 64)) {
+        fail('failed-precondition', 'VAULT_UNLOCK_STATE_INVALID');
+    }
+    return {uid, mode: 'secret-key', generation: state.generation,
+        envelopeGeneration: state.secretKeyEnvelopeGeneration, envelope};
+}
+
 // Adatta le funzioni pure alle callable: codici stabili in details.reason, mai il contenuto.
 function createVaultEnvelopeCallables({onCall, HttpsError, getFirestore, FieldValue, now = Date.now}) {
     const wrap = handler => async request => {
@@ -384,16 +428,19 @@ function createVaultEnvelopeCallables({onCall, HttpsError, getFirestore, FieldVa
     };
     const options = {region: 'europe-west1', enforceAppCheck: true};
     return {
-        registerVaultAuth: onCall(options, wrap(registerVaultAuth)),
+        registerVaultAuth: onCall(options, wrap((request, deps) =>
+            registerVaultAuth(request, {...deps, requireTrustedReference: true}))),
         initializeVaultEnvelope: onCall(options, wrap(initializeVaultEnvelope)),
         replaceVaultEnvelope: onCall(options, wrap(replaceVaultEnvelope)),
         readVaultEnvelopeHistory: onCall(options, wrap(readVaultEnvelopeHistory)),
+        readVaultUnlockState: onCall(options, wrap(readVaultUnlockState)),
         restoreVaultEnvelope: onCall(options, wrap(restoreVaultEnvelope)),
         resolveVaultAuthContest: onCall(options, wrap(resolveVaultAuthContest))
     };
 }
 
 module.exports = {
+    readVaultUnlockState,
     HISTORY_LIMIT, REPLACE_REASONS, DISABLED_REASONS, VaultEnvelopeError,
     validEnvelope, validVerifier, canonicalJson, envelopeDigest, authHashOf, sameHash,
     registerVaultAuth, initializeVaultEnvelope, replaceVaultEnvelope, readVaultEnvelopeHistory, restoreVaultEnvelope,

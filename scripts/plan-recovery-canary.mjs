@@ -22,7 +22,7 @@ onInviteCreated onInviteWritten onPrivateAccountWritten onCompanyAccountWritten 
 onScadenzaDeleted purgeExpiredAuditEvents manageFullVaultRecovery readRecoveryBackupAsset`.trim().split(/\s+/).sort());
 export const EXCLUDED_FUNCTIONS = Object.freeze(['manageBackupRestoreV2', 'createMfaRecoveryCodes', 'recoverMfaWithCode', 'revokeAllSessions',
     'registerVaultAuth', 'initializeVaultEnvelope', 'replaceVaultEnvelope', 'readVaultEnvelopeHistory', 'restoreVaultEnvelope',
-    'resolveVaultAuthContest'].sort());
+    'resolveVaultAuthContest', 'readVaultUnlockState'].sort());
 export function verifyRecoveryCanaryWorkflow(source) {
     const workflow = parseYaml(source), input = workflow.on?.workflow_dispatch?.inputs?.release_scope;
     // Accept only complete historical/current contracts or the bounded B3 proposal.
