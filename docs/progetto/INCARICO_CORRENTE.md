@@ -1,5 +1,15 @@
 # Incarico corrente
 
+<a id="handoff-allegati-304-2026-12-14"></a>
+
+## Handoff revisione allegati/login 1.2.303 — deposito materiale per Codex, solo consegna
+
+Incidente allegati/login/notifiche v1.2.303 (caso Firebase #10477767, analisi su commit `13a86692cc21b4957972ee13fc13ae82e72ebab9`). Diego autorizza in chat del 14/12/2026 il deposito del materiale di analisi già prodotto e condiviso con lui (patch non applicato, proposta di consolidamento Rules non applicata, script di collaudo) in un ramo dedicato, per consentire la revisione indipendente di Codex. Claude Code è l'unico scrittore di questo incarico. Base `master` `13a86692cc21b4957972ee13fc13ae82e72ebab9`. Il perimetro è esclusivamente il deposito di tre file informativi nella cartella `handoff/claude/`: nessun codice applicativo, Rules, Functions reali, master, Firebase o dato reale viene toccato.
+
+Autorizzati: ramo `claude/revisione-allegati-304`, commit, push. Esclusi: merge, deploy, modifica di codice applicativo o di configurazione reale, dati reali.
+
+Consegna: tre file depositati invariati rispetto a quanto già condiviso in chat con Diego (`0001-fix-allegati-login-bozza.patch`, `proposta-consolidamento-rules-NON-APPLICATA.md`, `budget-test.js`). Materiale solo testuale/informativo, non eseguibile nel repository. DA_VERIFICARE da Codex.
+
 <a id="busta-vault-a1-2026-12-01"></a>
 
 ## Secret Key, PR-A1 — busta della Vault lato server, solo preparazione

@@ -1,0 +1,230 @@
+From 3367feea719fad98d02d469b594811d3e9fe9775 Mon Sep 17 00:00:00 2001
+From: "Claude (bozza locale, non pubblicata)" <claude@local>
+Date: Sun, 13 Dec 2026 07:21:23 +0000
+Subject: [PATCH] Bozza: correzioni allegati Modifica Azienda + race condition
+ login
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+- security-manager.js: ensureVaultKeyMaterial({announceUnlock:false}) per non
+  annunciare lo sblocco Vault come se fosse il successo dell'intera operazione
+- ma_save.js: usa announceUnlock:false; aggiunge pulizia compensativa
+  (deleteObject) dei file caricati in questo tentativo se un passo successivo
+  (getDownloadURL o la transazione Firestore) fallisce, per non lasciare
+  byte cifrati orfani in Storage
+- auth.js: guardia explicitLoginPending per evitare che checkAuthState()
+  (listener ambientale su onAuthStateChanged) esegua un proprio redirect
+  mentre un login esplicito sta ancora finalizzando lo stesso accesso
+
+Locale, non pubblicato. Da collaudare con dati sintetici prima di qualunque
+pubblicazione. Non tocca storage.rules/firestore.rules (vedi nota separata
+sul budget di lookup cross-service, non inclusa qui perché richiede
+validazione in emulatore sullo schema dei documenti di lock).
+---
+ Frontend/public/assets/js/auth.js             | 43 +++++++++++---
+ .../assets/js/modules/azienda/ma_save.js      | 57 +++++++++++++------
+ .../js/modules/core/security-manager.js       |  9 ++-
+ 3 files changed, 82 insertions(+), 27 deletions(-)
+
+diff --git a/Frontend/public/assets/js/auth.js b/Frontend/public/assets/js/auth.js
+index 9281260f..bfcc9c4b 100644
+--- a/Frontend/public/assets/js/auth.js
++++ b/Frontend/public/assets/js/auth.js
+@@ -17,6 +17,14 @@ const normalizeLanguage = (value, fallback = 'it') => {
+ 
+ let pendingMfaResolver = null;
+ let pendingLoginPermit = null;
++// Vero per tutta la durata di un login esplicito (submit -> finalizeLogin).
++// Serve a far sì che checkAuthState(), che ascolta lo stesso onAuthStateChanged
++// ed è attivo in parallelo su login.html, non effettui un proprio redirect
++// mentre il flusso esplicito sta ancora finalizzando lo stesso accesso: i due
++// possono altrimenti "accavallarsi" e interrompersi a vicenda, con l'effetto
++// di una schermata di login che si azzera e richiede le credenziali di nuovo
++// senza un vero errore di password.
++let explicitLoginPending = false;
+ const RESET_POLICY_MARKER = 'codex_password_reset_policy_v1';
+ 
+ async function consumePasswordResetPolicyMarker(user) {
+@@ -183,6 +191,7 @@ async function finalizeLogin(user, email, permit) {
+ }
+ 
+ async function login(email, password, rememberDevice = true) {
++    explicitLoginPending = true;
+     try {
+         LOG("LOGIN START");
+         pendingMfaResolver = null;
+@@ -190,14 +199,20 @@ async function login(email, password, rememberDevice = true) {
+         pendingLoginPermit = permit;
+         await setPersistence(auth, rememberDevice ? browserLocalPersistence : browserSessionPersistence);
+         const userCredential = await signInWithEmailAndPassword(auth, email, password);
+-        return await finalizeLogin(userCredential.user, email, permit);
++        const result = await finalizeLogin(userCredential.user, email, permit);
++        // MFA in corso: il login non è ancora finalizzato, checkAuthState() deve
++        // continuare a restare in attesa finché completeTotpLogin() non conclude.
++        if (!result?.mfaRequired) explicitLoginPending = false;
++        return result;
+     } catch (error) {
++        explicitLoginPending = false;
+         if (error.code === 'auth/multi-factor-auth-required') {
+             pendingMfaResolver = getMultiFactorResolver(auth, error);
+             const hasTotp = pendingMfaResolver.hints.some(
+                 hint => hint.factorId === TotpMultiFactorGenerator.FACTOR_ID
+             );
+             if (!hasTotp) throw new Error("Secondo fattore configurato ma non supportato da questa app.");
++            explicitLoginPending = true;
+             return { mfaRequired: true };
+         }
+         logError("Auth Login", error);
+@@ -221,14 +236,19 @@ async function login(email, password, rememberDevice = true) {
+ 
+ async function completeTotpLogin(code, email) {
+     if (!pendingMfaResolver) throw new Error("Sessione 2FA scaduta. Ripeti il login.");
+-    const resolver = pendingMfaResolver;
+-    const permit = pendingLoginPermit;
+-    const hint = resolver.hints.find(
+-        item => item.factorId === TotpMultiFactorGenerator.FACTOR_ID
+-    );
+-    const assertion = TotpMultiFactorGenerator.assertionForSignIn(hint.uid, code);
+-    const credential = await resolver.resolveSignIn(assertion);
+-    return finalizeLogin(credential.user, email || credential.user.email, permit);
++    explicitLoginPending = true;
++    try {
++        const resolver = pendingMfaResolver;
++        const permit = pendingLoginPermit;
++        const hint = resolver.hints.find(
++            item => item.factorId === TotpMultiFactorGenerator.FACTOR_ID
++        );
++        const assertion = TotpMultiFactorGenerator.assertionForSignIn(hint.uid, code);
++        const credential = await resolver.resolveSignIn(assertion);
++        return await finalizeLogin(credential.user, email || credential.user.email, permit);
++    } finally {
++        explicitLoginPending = false;
++    }
+ }
+ 
+ /**
+@@ -268,6 +288,11 @@ function checkAuthState() {
+         LOG(`[AUTH CHECK] State: ${user ? 'authenticated' : 'guest'}, Path: ${path}, isAuthPage: ${isAuthPage}`);
+ 
+         if (sessionStorage.getItem('codex_explicit_logout') === '1' || new URLSearchParams(window.location.search).has('authCheck')) return;
++        // Un login esplicito (submit del form) sta già finalizzando lo stesso
++        // accesso su questa pagina: lasciamo che sia lui, non questo listener
++        // ambientale, a decidere quando e dove navigare. Altrimenti i due
++        // possono accavallarsi e interrompersi a vicenda a metà.
++        if (explicitLoginPending && isAuthPage) return;
+         let permit;
+         try { permit = await authSessionFence.readPermit(); } catch { return; }
+         if (!permit) return;
+diff --git a/Frontend/public/assets/js/modules/azienda/ma_save.js b/Frontend/public/assets/js/modules/azienda/ma_save.js
+index b161e29c..4616b9fb 100644
+--- a/Frontend/public/assets/js/modules/azienda/ma_save.js
++++ b/Frontend/public/assets/js/modules/azienda/ma_save.js
+@@ -11,7 +11,7 @@ import { state } from './ma_state.js';
+ import { db, storage } from '../../firebase-config.js?v=1.2.303';
+ import { doc, updateDoc, serverTimestamp, runTransaction } from "/assets/js/vendor/firebase-runtime.js";
+ import { deleteCompany, companyDeletionMessage } from './company-list-service.js';
+-import { ref, uploadBytes, getDownloadURL } from "/assets/js/vendor/firebase-runtime.js";
++import { ref, uploadBytes, getDownloadURL, deleteObject } from "/assets/js/vendor/firebase-runtime.js";
+ import { createElement, setChildren } from '../../dom-utils.js';
+ import { showToast, showConfirmModal } from '../../ui-core-v129.js';
+ import { t } from '../../translations.js';
+@@ -50,7 +50,10 @@ export async function saveAzienda() {
+     // 🔐 PROTOCOLLO BLINDA: Crittografia Dati Sensibili
+     let vaultKeyMaterial;
+     try {
+-        vaultKeyMaterial = await ensureVaultKeyMaterial();
++        // announceUnlock:false — il salvataggio mostra già il proprio esito a fine
++        // operazione (riga ~206/212): annunciare qui lo sblocco farebbe credere
++        // all'utente che l'intero salvataggio sia già riuscito.
++        vaultKeyMaterial = await ensureVaultKeyMaterial({announceUnlock: false});
+     } catch (e) {
+         showToast("Accesso negato: Chiave di crittografia richiesta.", "error");
+         if (btn) {
+@@ -169,21 +172,28 @@ export async function saveAzienda() {
+ 
+         // Upload nuovi allegati
+         const newAtt = [];
+-        for (const file of state.selectedFiles) {
+-            validateAttachmentFile(file);
+-            const storagePath = `users/${state.currentUid}/aziende_allegati/${createStorageObjectName(file)}`;
+-            const sRef = ref(storage, storagePath);
+-            const encryptedFile = await encryptAttachmentFile(file, vaultKeyMaterial);
+-            const snap = await uploadBytes(sRef, encryptedFile.blob, {
+-                contentType: 'application/octet-stream', customMetadata: { encrypted: 'v1' }
+-            });
+-            const url = await getDownloadURL(snap.ref);
+-            newAtt.push({
+-                name: file.name, url, storagePath, type: file.type, size: file.size,
+-                encryption: encryptedFile.metadata, date: new Date().toISOString()
+-            });
+-        }
+-        data.allegati = [...state.existingAttachments, ...newAtt];
++        // Percorsi effettivamente scritti in Storage in questo tentativo: se un
++        // passo successivo (getDownloadURL o la transazione Firestore più sotto)
++        // fallisce, questi byte cifrati andrebbero orfani — nessuna scheda li
++        // referenzierebbe più. Li ripuliamo nel catch.
++        const uploadedThisAttempt = [];
++        try {
++            for (const file of state.selectedFiles) {
++                validateAttachmentFile(file);
++                const storagePath = `users/${state.currentUid}/aziende_allegati/${createStorageObjectName(file)}`;
++                const sRef = ref(storage, storagePath);
++                const encryptedFile = await encryptAttachmentFile(file, vaultKeyMaterial);
++                const snap = await uploadBytes(sRef, encryptedFile.blob, {
++                    contentType: 'application/octet-stream', customMetadata: { encrypted: 'v1' }
++                });
++                uploadedThisAttempt.push(storagePath);
++                const url = await getDownloadURL(snap.ref);
++                newAtt.push({
++                    name: file.name, url, storagePath, type: file.type, size: file.size,
++                    encryption: encryptedFile.metadata, date: new Date().toISOString()
++                });
++            }
++            data.allegati = [...state.existingAttachments, ...newAtt];
+ 
+         if (state.currentAziendaId) {
+             await runTransaction(db, async transaction => {
+@@ -212,6 +222,19 @@ export async function saveAzienda() {
+             showToast(t('success_save') || "Azienda creata con successo!", "success");
+             window.location.replace(`dati_azienda.html?id=${newDoc.id}&afterWrite=1`);
+         }
++        } catch (innerErr) {
++            // L'upload (se riuscito) precede sia getDownloadURL sia la transazione
++            // Firestore: se una delle due fallisce dopo, il file cifrato non verrebbe
++            // mai referenziato da nessuna scheda. Lo ripuliamo qui invece di lasciarlo
++            // orfano in Storage; un fallimento della pulizia non deve mascherare
++            // l'errore originale, quindi viene solo loggato.
++            await Promise.allSettled(
++                uploadedThisAttempt.map(path => deleteObject(ref(storage, path)).catch(cleanupErr => {
++                    logError("Save:orphan-cleanup", cleanupErr);
++                }))
++            );
++            throw innerErr;
++        }
+     } catch (e) {
+         logError("Save", e);
+         showToast(e.message === SITE_HAS_UTILITIES || e.message?.startsWith('Scollega') || e.message?.startsWith('Contatti modificati') ? e.message : t('error_generic'), "error");
+diff --git a/Frontend/public/assets/js/modules/core/security-manager.js b/Frontend/public/assets/js/modules/core/security-manager.js
+index a9d1c0fe..44a0b13e 100644
+--- a/Frontend/public/assets/js/modules/core/security-manager.js
++++ b/Frontend/public/assets/js/modules/core/security-manager.js
+@@ -454,7 +454,14 @@ async function ensureVaultKeyMaterialInternal(options = {}) {
+         assertCurrent();
+         updateGlobalState();
+ 
+-        showToast("Vault sbloccata correttamente!", "success");
++        // Il chiamante può chiedere di non annunciare lo sblocco quando fa già
++        // parte di un'operazione più ampia (es. un salvataggio) che mostrerà il
++        // proprio messaggio di esito a operazione conclusa. Senza questa opzione
++        // l'utente vede "Vault sbloccata" come se l'intera operazione fosse già
++        // riuscita, quando in realtà è solo il primo dei suoi passi.
++        if (options.announceUnlock !== false) {
++            showToast("Vault sbloccata correttamente!", "success");
++        }
+         return _vaultKeyMaterial;
+     }
+ 
+-- 
+2.43.0
+

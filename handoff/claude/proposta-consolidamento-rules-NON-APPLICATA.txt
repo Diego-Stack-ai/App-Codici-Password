@@ -1,0 +1,115 @@
+# Proposta di consolidamento Storage/Firestore Rules — bozza per discussione, NON un patch pronto
+
+Questo documento è diverso in natura dal patch già consegnato (`0001-fix-allegati-login-bozza.patch`).
+Quel patch tocca solo codice client, è autocontenuto e verificabile leggendo il solo JavaScript.
+Questa proposta invece tocca **Rules + due Cloud Functions (in due file) + un listener client**, deve
+essere distribuita in modo coordinato, e richiede collaudo in emulatore prima di qualunque deploy.
+Per questo non la presento come un diff da applicare, ma come una base di discussione con Codex.
+
+## 1. Il problema, in breve
+
+Il percorso di scrittura degli allegati (`storage.rules:116-122`, regola generica) valuta
+`isOwner(userId) && isGlobalPurgeUnlocked(userId)`, e `isOwner()` da solo richiede già 2 letture
+Firestore cross-service (`vaultRecoveryLocks/{uid}` e `sessionRevocations/{uid}`), per un totale di
+**3 documenti distinti**. Il commento nel codice dichiara l'intenzione di restare entro un budget di 2.
+
+## 2. Passo 0, obbligatorio e prioritario: verificare che il limite sia reale
+
+Il "budget di due chiamate cross-service" citato nel commento di `storage.rules` non risulta
+confermato nella documentazione ufficiale di Firebase reperibile via ricerca (a differenza del limite
+nativo di 10/20 letture per le sole Firestore Rules, quello sì documentato). È possibile che il vero
+limite sia più alto, o che 3 letture funzionino comunque. **Prima di toccare qualunque schema**, va
+eseguito `budget-test.js` (già consegnato) in un emulatore reale. Se il test mostra che 3 letture
+funzionano, questa intera proposta diventa superflua: basterebbe correggere/rimuovere il commento
+che dichiara un budget non reale.
+
+Il resto di questo documento vale solo se quel test conferma un fallimento con 3 documenti.
+
+## 3. L'opzione che ha più senso: unire la revoca dentro `vaultRecoveryLocks`
+
+Delle tre coppie possibili da accorpare, questa è la più efficace: `isOwner()` chiama già
+`isRecoveryUnlocked()` e `notRevoked()` una dopo l'altra — accorpandole si risparmia una lettura
+**ovunque `isOwner()` viene usato**, non solo nel percorso di scrittura allegati. Oggi, ad esempio, il
+percorso guest-read può arrivare fino a 4 letture; con questo accorpamento scenderebbe a 3.
+
+Idea: `vaultRecoveryLocks/{uid}` guadagna un campo fratello `validAfterSeconds` (lo stesso oggi
+scritto in `sessionRevocations/{uid}` da `revokeSessions()`), tenuto **fuori** dal digest SHA-256 che
+lega insieme `schemaVersion/ownerUid/operationId/planDigest` — quel digest resta invariato e continua
+a proteggere solo la lock di recupero, non la revoca. `notRevoked()` e `isRecoveryUnlocked()`, in
+Rules, leggerebbero lo **stesso** documento con un'unica `firestore.get()`, invece di due chiamate
+separate — oggi la specifica Firebase dice solo che "alcune" letture ripetute sullo stesso percorso
+*potrebbero* essere messe in cache, senza garantirlo: unendo le due funzioni in un'unica lettura
+testuale si ottiene una garanzia, non un'ipotesi.
+
+## 4. Scoperta che impone cautela: la lock di recupero viene riscritta per intero
+
+Ho controllato il codice che scrive `vaultRecoveryLocks/{uid}` (`functions/vault-recovery-fence.js`,
+righe 86 e 98, **duplicate identiche** in `functions/vault-account-runtime.js`, righe 289 e 301):
+
+```js
+if (!result.duplicate) transaction.set(ref, result.record);
+```
+
+`result.record` contiene **solo** i cinque campi canonici della lock (`schemaVersion, ownerUid,
+operationId, planDigest, digest, status`). `transaction.set()` senza `{merge: true}` **sovrascrive
+l'intero documento**: un eventuale campo fratello `validAfterSeconds` verrebbe **cancellato** ad ogni
+acquisizione o rilascio della lock di recupero (che è un'operazione tutt'altro che rara — avviene ad
+ogni flusso di recupero vault). Questo da solo basta a escludere un merge "veloce": serve aggiungere
+`{merge: true}` a **entrambe** le chiamate, in **entrambi** i file (sono due copie mantenute a mano,
+un rischio di disallineamento già noto e segnalato separatamente da Codex).
+
+## 5. Elenco file da aggiornare, in ordine, se si procede
+
+1. `functions/vault-recovery-fence.js` — righe 86 e 98: aggiungere `{merge: true}` a `transaction.set`.
+2. `functions/vault-account-runtime.js` — righe 289 e 301: stessa modifica (copia duplicata).
+3. `functions/session-revocation.js` — `revokeSessions()` e `assertNotRevoked()`/`readValidAfterSeconds()`:
+   scrivere/leggere `validAfterSeconds` dentro `vaultRecoveryLocks/{uid}` invece di
+   `sessionRevocations/{uid}` (con `{merge: true}` anche qui, per non toccare i campi della lock).
+4. `Frontend/public/assets/js/session-revocation-watch.js` — il listener `onSnapshot` deve puntare al
+   nuovo percorso e ignorare le notifiche che cambiano solo i campi della lock di recupero (altrimenti
+   si attiverebbe anche quando non c'entra la revoca).
+5. `storage.rules` e `firestore.rules` — `isOwner()`: un'unica `firestore.get()` su
+   `vaultRecoveryLocks/{uid}`, da cui derivare sia l'esito di `isRecoveryUnlocked` sia quello di
+   `notRevoked`, leggendo campi diversi dello stesso documento già ottenuto.
+6. Dopo un periodo di osservazione, rimuovere la scrittura/lettura del vecchio
+   `sessionRevocations/{uid}` (mantenerlo per un po' in sola lettura per i client non aggiornati, se
+   rilevante per la PWA con cache offline).
+
+## 6. Ordine di rilascio consigliato (per non disallineare Rules e Functions)
+
+1. Distribuire prima le Functions in **doppia scrittura**: scrivono sia il vecchio
+   `sessionRevocations/{uid}` sia il nuovo campo fratello in `vaultRecoveryLocks/{uid}`. Nessun
+   cambiamento di comportamento visibile: è solo preparazione.
+2. Collaudare in emulatore (vedi §7), poi distribuire **storage.rules**/**firestore.rules** aggiornate.
+3. Solo a questo punto aggiornare i lettori (Functions `assertNotRevoked`, client
+   `session-revocation-watch.js`) per usare il nuovo percorso.
+4. Infine smettere di scrivere il vecchio documento.
+
+Saltare l'ordine (per esempio aggiornare le Rules prima che le Functions scrivano nel nuovo posto)
+lascerebbe `isOwner()` a leggere un campo `validAfterSeconds` che ancora non esiste nel documento
+giusto — innocuo solo perché la sua assenza equivale a "non revocato", ma va comunque verificato
+esplicitamente in emulatore, non assunto.
+
+## 7. Collaudo minimo richiesto prima di qualunque deploy reale
+
+Estendere `budget-test.js` (già consegnato) con scenari che non copre oggi:
+- Acquisizione e rilascio della lock di recupero **dopo** aver impostato `validAfterSeconds`, per
+  confermare che il campo sopravvive con `{merge: true}`.
+- Una revoca globale seguita da un tentativo di scrittura allegati, per confermare che il blocco
+  continua a funzionare quando i due campi convivono nello stesso documento.
+- Letture concorrenti (transazioni che toccano lo stesso documento da `revokeSessions` e dal flusso di
+  recupero vault nello stesso istante) per osservare eventuali conflitti/retry di Firestore.
+
+## 8. Cosa NON cambia con questa proposta
+
+- `archivePurgeLocks/{uid}` resta un documento separato, invariato: il suo schema e il suo digest non
+  sono stati toccati in questa proposta (ho valutato di accorparlo invece a `sessionRevocations`, ma
+  `isOwner()` non lo usa — accorpare lì avrebbe aiutato solo il percorso di scrittura allegati, non gli
+  altri usi di `isOwner()`, risultando in un beneficio minore).
+- Nessuna protezione viene rimossa: lo stesso identico controllo (lock di recupero rilasciata E non
+  revocato E non in purge) resta richiesto; cambia solo *quanti documenti* servono per verificarlo.
+
+## In sintesi
+
+Questa è una traccia di lavoro per te e Codex, non un patch. Il passo 0 (verificare se il limite di 2
+è anche solo reale) viene prima di tutto il resto, con lo script già consegnato.
