@@ -1,5 +1,11 @@
 # Sicurezza
 
+## Verifica delle dipendenze npm proposta il 14/12/2026
+
+Prima di installare le dipendenze, il workflow verifica i lockfile della radice e di Functions, incluso lo sviluppo. Ripete il controllo dopo l’approvazione e prima della pubblicazione. La verifica giornaliera è separata dai permessi di rilascio. Il riepilogo di Actions riporta le gravità per ciascun ambito. Un risultato alto o critico, un errore o un rapporto incompleto bloccano la pubblicazione. Non ci sono deroghe automatiche. Ogni eventuale eccezione richiede motivazione e approvazione esplicita di Diego con revisione separata.
+
+Il responsabile del rilascio verifica anche gli avvisi Dependabot e segnala eventuali limiti di accesso prima di chiedere l’approvazione. I conteggi npm includono le dipendenze indirette e non corrispondono necessariamente agli avvisi GitHub. Un secondo revisore verifica in modo indipendente il diff, i test di regressione e i rischi residui.
+
 <a id="cornice-ordinaria-sicurezza-2026-11-14"></a>
 
 ## Cornice ordinaria — separazione delle autorità, candidata 14/11/2026

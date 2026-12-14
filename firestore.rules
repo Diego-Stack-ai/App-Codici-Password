@@ -146,9 +146,12 @@ service cloud.firestore {
       allow create: if isOwner(userId) && isGlobalPurgeUnlocked(userId) &&
         deviceId.matches('^[a-fA-F0-9-]{36}$') &&
         request.resource.data.keys().hasOnly([
-          'token', 'platform', 'browser', 'enabled', 'notificationScope', 'notificationScopes',
+          'status', 'token', 'platform', 'browser', 'enabled', 'notificationScope', 'notificationScopes',
           'privacyMode', 'schemaVersion', 'updatedAt', 'lastSeenAt', 'createdAt'
         ]) &&
+        (!('status' in request.resource.data) || (
+          request.resource.data.status == 'active' && request.resource.data.enabled == true
+        )) &&
         request.resource.data.token is string &&
         request.resource.data.token.size() > 20 &&
         request.resource.data.token.size() < 4096 &&
@@ -162,7 +165,13 @@ service cloud.firestore {
         request.resource.data.privacyMode in ['detailed', 'discreet'] &&
         request.resource.data.schemaVersion == 1;
       allow update: if isOwner(userId) && isGlobalPurgeUnlocked(userId) &&
+        (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['status', 'invalidatedAt']) || (
+          request.resource.data.get('status', '') == 'active' &&
+          request.resource.data.enabled == true &&
+          !('invalidatedAt' in request.resource.data)
+        )) &&
         request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'status', 'invalidatedAt',
           'token', 'platform', 'browser', 'enabled', 'notificationScope', 'notificationScopes',
           'privacyMode', 'schemaVersion', 'updatedAt', 'lastSeenAt', 'createdAt'
         ]) &&

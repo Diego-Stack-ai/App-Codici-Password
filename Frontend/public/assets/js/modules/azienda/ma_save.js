@@ -11,7 +11,7 @@ import { state } from './ma_state.js';
 import { db, storage } from '../../firebase-config.js?v=1.2.303';
 import { doc, updateDoc, serverTimestamp, runTransaction } from "/assets/js/vendor/firebase-runtime.js";
 import { deleteCompany, companyDeletionMessage } from './company-list-service.js';
-import { ref, uploadBytes, getDownloadURL } from "/assets/js/vendor/firebase-runtime.js";
+import { ref, uploadBytes, getDownloadURL, deleteObject } from "/assets/js/vendor/firebase-runtime.js";
 import { createElement, setChildren } from '../../dom-utils.js';
 import { showToast, showConfirmModal } from '../../ui-core-v129.js';
 import { t } from '../../translations.js';
@@ -42,15 +42,20 @@ export async function saveAzienda() {
     if (!ragioneSociale) { showToast(t('error_missing_company_name'), "error"); return; }
 
     const btn = document.getElementById('btn-save');
+    if (btn?.disabled) return;
     if (btn) {
         btn.disabled = true;
         setChildren(btn, createElement('span', { className: 'material-symbols-outlined animate-spin action-icon-compact notranslate', textContent: 'sync' }));
     }
 
     // 🔐 PROTOCOLLO BLINDA: Crittografia Dati Sensibili
+    let stage = '', committed = false, uncertain = false;
     let vaultKeyMaterial;
     try {
-        vaultKeyMaterial = await ensureVaultKeyMaterial();
+        // announceUnlock:false — il salvataggio mostra già il proprio esito a fine
+        // operazione (riga ~206/212): annunciare qui lo sblocco farebbe credere
+        // all'utente che l'intero salvataggio sia già riuscito.
+        vaultKeyMaterial = await ensureVaultKeyMaterial({announceUnlock: false});
     } catch (e) {
         showToast("Accesso negato: Chiave di crittografia richiesta.", "error");
         if (btn) {
@@ -169,52 +174,87 @@ export async function saveAzienda() {
 
         // Upload nuovi allegati
         const newAtt = [];
-        for (const file of state.selectedFiles) {
-            validateAttachmentFile(file);
-            const storagePath = `users/${state.currentUid}/aziende_allegati/${createStorageObjectName(file)}`;
-            const sRef = ref(storage, storagePath);
-            const encryptedFile = await encryptAttachmentFile(file, vaultKeyMaterial);
-            const snap = await uploadBytes(sRef, encryptedFile.blob, {
-                contentType: 'application/octet-stream', customMetadata: { encrypted: 'v1' }
-            });
-            const url = await getDownloadURL(snap.ref);
-            newAtt.push({
-                name: file.name, url, storagePath, type: file.type, size: file.size,
-                encryption: encryptedFile.metadata, date: new Date().toISOString()
-            });
-        }
-        data.allegati = [...state.existingAttachments, ...newAtt];
+        const uploadedThisAttempt = [];
+        let saveSubmitted = false;
+        try {
+            for (const file of state.selectedFiles) {
+                stage = 'validazione';
+                validateAttachmentFile(file);
+                const storagePath = `users/${state.currentUid}/aziende_allegati/${createStorageObjectName(file)}`;
+                const sRef = ref(storage, storagePath);
+                stage = 'cifratura';
+                const encryptedFile = await encryptAttachmentFile(file, vaultKeyMaterial);
+                stage = 'caricamento';
+                const snap = await uploadBytes(sRef, encryptedFile.blob, {
+                    contentType: 'application/octet-stream', customMetadata: { encrypted: 'v1' }
+                });
+                uploadedThisAttempt.push(storagePath);
+                stage = 'lettura del collegamento';
+                const url = await getDownloadURL(snap.ref);
+                newAtt.push({
+                    name: file.name, url, storagePath, type: file.type, size: file.size,
+                    encryption: encryptedFile.metadata, date: new Date().toISOString()
+                });
+            }
+            data.allegati = [...state.existingAttachments, ...newAtt];
+            // Dopo questo punto un errore può lasciare incerto l’esito della scrittura.
+            stage = 'salvataggio';
+            if (state.currentUid !== savedUid || state.currentAziendaId !== savedCompanyId) throw Error('FRAME_TARGET_CHANGED');
+            saveSubmitted = true;
 
-        if (state.currentAziendaId) {
-            await runTransaction(db, async transaction => {
-                const ref = doc(db, 'users', state.currentUid, 'aziende', state.currentAziendaId);
-                const snap = await transaction.get(ref);
-                if (!snap.exists()) throw new Error('Azienda non disponibile');
-                const current = snap.data();
-                for (const key of ['emails', 'aziendaEmail', 'aziendaEmailPassword', 'phoneAccountLinks', 'telefonoAzienda', 'faxAzienda', 'referenteCellulare']) {
-                    if (!sameContactValue(current[key] ?? null, original[key] ?? null)) throw new Error('Contatti modificati: ricarica prima di salvare.');
-                }
-                checkUtilitySites(current, remainingSites);
-                const oldContacts = [original.emails?.pec, original.emails?.amministrazione, original.emails?.personale, ...(original.emails?.extra || [])].filter(Boolean);
-                const newContacts = [data.emails.pec, data.emails.amministrazione, data.emails.personale, ...data.emails.extra].filter(Boolean);
-                if (oldContacts.some(old => old.linkedAccountId && !newContacts.some(item => item.linkedAccountId === old.linkedAccountId && item.email === old.email))) throw new Error('Scollega l’Account prima di eliminare o cambiare l’email.');
-                for (const field of ['telefonoAzienda','faxAzienda','referenteCellulare']) {
-                    if (original.phoneAccountLinks?.[field]?.linkedAccountId && data[field] !== (original[field] || '')) throw new Error('Scollega l’Account prima di cambiare il telefono.');
-                }
-                transaction.update(ref, data);
-            });
-            showToast(t('success_save') || "Azienda salvata con successo!", "success");
-            window.location.replace(`dati_azienda.html?id=${state.currentAziendaId}&afterWrite=1`);
-        } else {
-            const { collection, addDoc } = await import("/assets/js/vendor/firebase-runtime.js");
-            const colRef = collection(db, "users", state.currentUid, "aziende");
-            const newDoc = await addDoc(colRef, data);
-            showToast(t('success_save') || "Azienda creata con successo!", "success");
-            window.location.replace(`dati_azienda.html?id=${newDoc.id}&afterWrite=1`);
+            if (state.currentAziendaId) {
+                await runTransaction(db, async transaction => {
+                    const ref = doc(db, 'users', state.currentUid, 'aziende', state.currentAziendaId);
+                    const snap = await transaction.get(ref);
+                    if (!snap.exists()) throw new Error('Azienda non disponibile');
+                    const current = snap.data();
+                    for (const key of ['emails', 'aziendaEmail', 'aziendaEmailPassword', 'phoneAccountLinks', 'telefonoAzienda', 'faxAzienda', 'referenteCellulare']) {
+                        if (!sameContactValue(current[key] ?? null, original[key] ?? null)) throw new Error('Contatti modificati: ricarica prima di salvare.');
+                    }
+                    checkUtilitySites(current, remainingSites);
+                    const oldContacts = [original.emails?.pec, original.emails?.amministrazione, original.emails?.personale, ...(original.emails?.extra || [])].filter(Boolean);
+                    const newContacts = [data.emails.pec, data.emails.amministrazione, data.emails.personale, ...data.emails.extra].filter(Boolean);
+                    if (oldContacts.some(old => old.linkedAccountId && !newContacts.some(item => item.linkedAccountId === old.linkedAccountId && item.email === old.email))) throw new Error('Scollega l’Account prima di eliminare o cambiare l’email.');
+                    for (const field of ['telefonoAzienda','faxAzienda','referenteCellulare']) {
+                        if (original.phoneAccountLinks?.[field]?.linkedAccountId && data[field] !== (original[field] || '')) throw new Error('Scollega l’Account prima di cambiare il telefono.');
+                    }
+                    transaction.update(ref, data);
+                });
+                committed = true;
+                showToast(t('success_save') || "Azienda salvata con successo!", "success");
+                window.location.replace(`dati_azienda.html?id=${state.currentAziendaId}&afterWrite=1`);
+            } else {
+                const { collection, addDoc } = await import("/assets/js/vendor/firebase-runtime.js");
+                const colRef = collection(db, "users", state.currentUid, "aziende");
+                const newDoc = await addDoc(colRef, data);
+                committed = true;
+                showToast(t('success_save') || "Azienda creata con successo!", "success");
+                window.location.replace(`dati_azienda.html?id=${newDoc.id}&afterWrite=1`);
+            }
+        } catch (innerErr) {
+            if (saveSubmitted) {
+                uncertain = uploadedThisAttempt.length > 0;
+                throw innerErr;
+            }
+            // Pulizia limitata ai nuovi oggetti prima di inviare la scrittura.
+            await Promise.allSettled(
+                uploadedThisAttempt.map(path => deleteObject(ref(storage, path)).catch(() => {
+                    logError("Save:orphan-cleanup", new Error("CLEANUP_FAILED"));
+                }))
+            );
+            throw innerErr;
         }
     } catch (e) {
-        logError("Save", e);
-        showToast(e.message === SITE_HAS_UTILITIES || e.message?.startsWith('Scollega') || e.message?.startsWith('Contatti modificati') ? e.message : t('error_generic'), "error");
+        const denied = ['storage/unauthorized', 'permission-denied'].includes(e?.code);
+        logError("Save", new Error((stage || 'azienda') + (denied ? ' negato' : ' fallito')));
+        if (committed) {
+            showToast('Azienda salvata. Riapri la scheda.', 'success');
+            return;
+        }
+        const known = e.message === SITE_HAS_UTILITIES || e.message?.startsWith('Scollega') || e.message?.startsWith('Contatti modificati');
+        const detail = stage ? `Errore durante la fase di ${stage}.${denied ? ' Accesso negato.' : ''}` : t('error_generic');
+        showToast(known ? e.message : detail + (uncertain ? ' Riapri la scheda e verifica prima di riprovare.' : ''), "error");
+        if (uncertain) return;
         if (btn) {
             btn.disabled = false;
             setChildren(btn, createElement('span', { className: 'material-symbols-outlined notranslate', textContent: 'save' }));

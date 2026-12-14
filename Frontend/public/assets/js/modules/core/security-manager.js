@@ -454,7 +454,9 @@ async function ensureVaultKeyMaterialInternal(options = {}) {
         assertCurrent();
         updateGlobalState();
 
-        showToast("Vault sbloccata correttamente!", "success");
+        if (options.announceUnlock !== false) {
+            showToast("Vault sbloccata correttamente!", "success");
+        }
         return _vaultKeyMaterial;
     }
 

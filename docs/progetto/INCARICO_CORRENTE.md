@@ -1,5 +1,13 @@
 # Incarico corrente
 
+## 14/12/2026 — Validazione GitHub della candidata 1.2.304
+
+Diego conferma in chat il passaggio dalla copia locale alla validazione GitHub. Codex è l’unico esecutore di questo passaggio. Sono autorizzati commit su ramo separato codex/integrazione-304 e apertura della richiesta di revisione verso master per i controlli automatici. Perimetro limitato all’integrazione su 19c05bba, con prove sintetiche. Restano esclusi approvazione, merge, deploy, dati reali, accesso a Firebase remoto e modifiche ai rami di Claude. La versione dell’app resta 1.2.303 fino alla preparazione del rilascio. Il 403 in produzione rimane aperto.
+
+## 14/12/2026 — Integrazione locale candidata 1.2.304
+
+Diego autorizza Codex a verificare il ramo dipendenze 19c05bba, integrare i controlli automatici, correggere il test di preflight, verificare accesso, notifiche e allegati in copia isolata. Ammessi solo dati sintetici e servizi emulati per le prove applicative. Esclusi push, merge, rilascio, Firebase remoto e dati reali. Il 403 in produzione resta da verificare separatamente.
+
 <a id="security-dependencies-304-2026-12-14"></a>
 
 ## Risoluzione vulnerabilità dipendenze — solo preparazione

@@ -244,7 +244,10 @@ async function processFileUpload(input, mount = mounted, {initialMode = 'free', 
         stage = 'elenco';
         await loadPrivateAttachments(mount);
     } catch (error) {
-        await Promise.allSettled(uploadedPaths.map(storagePath => deleteObject(ref(storage, storagePath))));
+        // La risposta può perdersi anche dopo il commit dei metadati.
+        if (stage !== 'scheda' && stage !== 'elenco') {
+            await Promise.allSettled(uploadedPaths.map(storagePath => deleteObject(ref(storage, storagePath))));
+        }
         if (!mount.active()) return;
         attachmentStatus('Caricamento · ' + failureStage(stage, error));
         uploadFeedback?.fail(error);
