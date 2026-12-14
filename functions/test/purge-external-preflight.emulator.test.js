@@ -22,8 +22,8 @@ test('purge external preflight rejects with real emulator transaction and zero d
   const store = {collection: (...args) => db.collection(...args), doc: (...args) => db.doc(...args),
     runTransaction: callback => db.runTransaction(async transaction => await callback(transaction)),
     recursiveDelete: () => { destructiveCalls++; throw new Error('DESTRUCTIVE_CALL_FORBIDDEN'); }};
-  const scope = {exports: {}, ...policy, ...receipts, HttpsError, FieldValue,
-    // Historical preflight coverage, not the currently suspended endpoint.
+  const scope = {exports: {}, ...policy, ...receipts, ...require("../archive-purge-global-lock"), ...require("../vault-recovery-fence"), HttpsError, FieldValue,
+    // Cascade preflight coverage, not the currently suspended endpoint.
     isArchivePurgeSuspended: () => false,
     onCall: (_options, callback) => callback, getFirestore: () => store,
     getStorage: () => { storageCalls++; throw new Error('STORAGE_CALL_FORBIDDEN'); }};
@@ -41,12 +41,22 @@ test('purge external preflight rejects with real emulator transaction and zero d
           const external = root.collection(collection).doc('external');
           await root.set({note: 'synthetic-preserved'});
           if (!resume) await account.set({isArchived: true, revision: 1, note: 'synthetic-preserved'});
-          await external.set({context, accountId: 'a', ...(context === 'company' ? {companyId: 'c'} : {})});
+          const value = {context, accountId: 'a', ...(context === 'company' ? {companyId: 'c'} : {})};
+          const batch = db.batch();
+          batch.set(external, value);
+          for (let i = 0; i < 440; i++) batch.set(root.collection(collection).doc(String(i)), value);
+          await batch.commit();
+          // The historical helper still rejects even one matching reference.
+          await assert.rejects(db.runTransaction(async tx => {
+            const item = (await tx.get(external)).data();
+            policy.assertNoExternalAccountReferences(command, collection === 'accountWidgets' ? [item] : [],
+              collection === 'sharedVaultLinks' ? [item] : []);
+          }), /ARCHIVE_PURGE_EXTERNAL_REFERENCES_UNVERIFIED/);
           if (resume) await result.set({...receipts.createArchivePurgeBinding({uid, command: policy.validatePurgeCommand(command)}), status: 'processing'});
-          const refs = [root, account, result, external, root.collection('auditEvents').doc('op')];
+          const refs = [db.doc(`archivePurgeLocks/${uid}`), root, account, result, external, root.collection('auditEvents').doc('op')];
           const before = await Promise.all(refs.map(async ref => (await ref.get()).data()));
           await assert.rejects(scope.exports.purgeArchivedAccount({auth: {uid}, data: command}), error =>
-            error.code === 'failed-precondition' && error.details?.reason === 'ARCHIVE_PURGE_EXTERNAL_REFERENCES_UNVERIFIED');
+            error.code === 'failed-precondition' && error.details?.reason === 'ARCHIVE_PURGE_CASCADE_LIMIT');
           assert.deepEqual(await Promise.all(refs.map(async ref => (await ref.get()).data())), before);
         }
       }

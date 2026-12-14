@@ -4,7 +4,7 @@
     "@zxing/browser": "^0.2.1",
     "esbuild": "^0.28.2",
     "firebase": "12.18.0",
-    "firebase-tools": "15.35.0",
+    "firebase-tools": "15.39.0",
     "madge": "^8.0.0",
     "playwright": "^1.55.0",
     "stylelint": "^17.1.0",
@@ -12,7 +12,7 @@
     "tesseract.js": "^7.0.0"
   },
   "name": "appcodicipassword",
-  "version": "1.2.303",
+  "version": "1.2.304",
   "description": "PWA Firebase per la gestione cifrata di account, aziende e scadenze.",
   "private": true,
   "scripts": {
@@ -187,6 +187,10 @@
   "overrides": {
     "@firebase/firestore": {
       "@grpc/grpc-js": "1.14.7"
-    }
+    },
+    "tar": "8.1.8",
+    "glob": "14.0.9",
+    "rimraf": "6.1.5",
+    "uuid": "11.1.1"
   }
 }

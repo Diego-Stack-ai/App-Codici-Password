@@ -124,6 +124,9 @@ jobs:
           distribution: temurin
           java-version: 21
 
+      - name: Check both dependency locks
+        run: node scripts/check-dependency-risk.mjs
+
       - name: Install dependencies
         if: steps.scope.outputs.run_full_suite == 'true'
         run: npm ci
@@ -188,6 +191,9 @@ jobs:
         with:
           node-version: 22
           cache: npm
+
+      - name: Check both dependency locks
+        run: node scripts/check-dependency-risk.mjs
 
       - name: Install deployment dependencies
         run: npm ci

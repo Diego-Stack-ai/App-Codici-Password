@@ -2,7 +2,7 @@ import {after, before, beforeEach, test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {assertFails, assertSucceeds, initializeTestEnvironment} from '@firebase/rules-unit-testing';
-import {deleteDoc, doc, getDoc, setDoc, updateDoc} from 'firebase/firestore';
+import {deleteDoc, deleteField, doc, getDoc, setDoc, updateDoc} from 'firebase/firestore';
 
 // COLLAUDO-07: real Rules, synthetic documents, explicit loopback only.
 assert.match(process.env.FIRESTORE_EMULATOR_HOST || '', /^(127\.0\.0\.1|localhost):\d+$/);
@@ -77,4 +77,15 @@ test('push device: invalid ID, fields, scopes and token rejected at creation and
   for (const patch of invalid) {
     await assertFails(updateDoc(ref('pushDevices', 'owner', deviceId), patch));
   }
+});
+
+test('push device: owner may reactivate but cannot mark a device invalid', async () => {
+  const target = ref('pushDevices', 'owner', deviceId);
+  await assertFails(setDoc(target, {...device, status: 'invalid'}));
+  await assertSucceeds(setDoc(target, {...device, status: 'active'}));
+  await assertFails(updateDoc(target, {invalidatedAt: 1}));
+  await assertFails(updateDoc(target, {status: 'invalid'}));
+  await seed('pushDevices', {...device, enabled: false, status: 'invalid', invalidatedAt: 1}, deviceId);
+  await assertFails(updateDoc(target, {status: 'active', enabled: true}));
+  await assertSucceeds(updateDoc(target, {status: 'active', enabled: true, invalidatedAt: deleteField()}));
 });

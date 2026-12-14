@@ -43,7 +43,8 @@ test('T-26: rimuovere una riga da `allegati` toglie il riferimento e lascia i by
             assert.equal(source.includes(needle), false, `${name}: il percorso non deve usare ${needle}`);
         }
     }
-    assert.equal(maSave.includes('deleteObject'), false, 'ma_save non cancella mai un oggetto allegato');
+    assert.equal(strip(maSave).match(/deleteObject\s*\(/g)?.length, 1);
+    assert.match(maSave, /uploadedThisAttempt\.map\(path => deleteObject\(ref\(storage, path\)\)/);
     assert.equal(maSave.includes('deleteDoc'), false, 'nessun hard-delete diretto Azienda');
     assert.match(maSave, /await deleteCompany\(/, 'eliminazione Azienda passa dal servizio protetto');
     const context = vm.createContext(withStandaloneFrame({
@@ -178,4 +179,67 @@ test('T-26: se la scrittura del documento fallisce, l’upload viene compensato'
     assert.equal(deadlineDocument, null, 'il documento non è stato scritto');
     assert.equal(deadlineDocument?.attachments?.some(row => bucket.has(row.storagePath)) ?? false, false,
         'nessun riferimento punta più all’oggetto: è un orfano');
+});
+
+test('azienda: compensate only fresh uploads before submission, preserve links on lost reply', async () => {
+    const start = maSave.indexOf('const newAtt =');
+    const end = maSave.indexOf('} catch (e) {', start);
+    assert.ok(start > 0 && end > start);
+    for (const fail of ['url', 'reply', 'navigation', 'none']) {
+        const deleted = [];
+        const old = {storagePath: 'old'};
+        let stored = [old];
+        const ctx = {
+            savedUid: 'owner', savedCompanyId: 'company', original: {}, remainingSites: [],
+            state: {currentUid: 'owner', currentAziendaId: 'company', existingAttachments: [old], selectedFiles: [{}]},
+            data: {emails: {extra: []}}, vaultKeyMaterial: null, storage: {}, db: {},
+            ref: (_, path) => path, doc: () => ({}), validateAttachmentFile() {}, createStorageObjectName: () => 'fresh',
+            encryptAttachmentFile: async () => ({}), uploadBytes: async ref => ({ref}),
+            getDownloadURL: async () => { if (fail === 'url') throw Error(fail); return 'demo'; },
+            deleteObject: async path => deleted.push(path),
+            sameContactValue: () => true, checkUtilitySites() {},
+            runTransaction: async (_, callback) => {
+                await callback({get: async () => ({exists: () => true, data: () => ({})}),
+                    update: (_, data) => { stored = data.allegati; }});
+                if (fail === 'reply') throw Error(fail);
+            },
+            t: key => key, showToast() {}, window: {location: {replace() { if (fail === 'navigation') throw Error(fail); }}}
+        };
+        const run = vm.runInNewContext(`(async () => {let stage, committed, uncertain; ${maSave.slice(start, end)} })()`, ctx);
+        if (fail === 'none') await run;
+        else await assert.rejects(run, {message: fail});
+        const fresh = 'users/owner/aziende_allegati/fresh';
+        assert.deepEqual(deleted, fail === 'url' ? [fresh] : []);
+        assert.deepEqual(Array.from(stored, a => a.storagePath), fail === 'url' ? ['old'] : ['old', fresh]);
+    }
+});
+
+test('company account: preview and open report only the failed stage and approved Storage code', async () => {
+    const source = await read('assets/js/modules/azienda/dettaglio-azienda-attachments.js');
+    const code = ['failureStage', 'loadVisibleImagePreview', 'openAttachment'].map(name => sliceFunction(source, name)).join('\n');
+    for (const stage of ['chiave', 'Storage', 'decifratura', 'visualizzazione', 'ok']) {
+        const output = [];
+        const attempt = (step, value) => {
+            if (stage === step) throw Object.assign(Error('PRIVATE_DETAIL'), {code: step === 'Storage' ? 'storage/unauthorized' : 'PRIVATE_CODE'});
+            return value;
+        };
+        const preview = {classList: {remove() {}, add() {}}};
+        const ctx = vm.createContext({
+            _active: () => true, _readOnly: false, storage: {}, ref: () => ({}), isChunkedAttachment: () => false,
+            attachment: {storagePath: 'PRIVATE_PATH', name: 'PRIVATE_NAME', encryption: {}}, preview,
+            decideAttachmentContent: () => ({kind: 'image'}), ensureVaultKeyMaterial: () => attempt('chiave', {}),
+            getBytes: () => attempt('Storage', new Uint8Array(2)), decryptAttachmentBytes: () => attempt('decifratura', new Uint8Array(1)),
+            URL: {createObjectURL: () => attempt('visualizzazione', 'blob:demo')}, Blob, _previewUrls: [],
+            createElement: () => ({}), setChildren: () => output.push('preview'), openDecryptedAttachment: () => output.push(attempt('visualizzazione', 'open')),
+            logError: (_, detail) => output.push(String(detail)), showToast: msg => output.push(msg)
+        });
+        await vm.runInContext(code + '\nloadVisibleImagePreview(attachment, preview)', ctx);
+        await vm.runInContext('openAttachment(attachment)', ctx);
+        if (stage === 'ok') assert.deepEqual(output, ['preview', 'open']);
+        else {
+            const expected = stage === 'Storage' ? 'Storage · storage/unauthorized' : stage;
+            assert.equal(preview.textContent, 'Anteprima non disponibile · ' + expected);
+            assert.deepEqual(output, [expected, expected, 'Impossibile aprire l’allegato cifrato · ' + expected]);
+        }
+    }
 });

@@ -1,10 +1,10 @@
 import {beginFrameLogout} from './frame-navigation.js';
 import { getDocSmart as getDoc } from "/assets/js/offline-firestore.js";
-import { auth, db } from './firebase-config.js?v=1.2.303';
+import { auth, db } from './firebase-config.js?v=1.2.304';
 import { LOG } from './logger.js';
 import { createUserWithEmailAndPassword, signInWithEmailAndPassword, signOut, onAuthStateChanged, updateProfile, sendPasswordResetEmail, sendEmailVerification, setPersistence, browserLocalPersistence, browserSessionPersistence, getMultiFactorResolver, TotpMultiFactorGenerator } from "/assets/js/vendor/firebase-runtime.js";
 import { doc, setDoc } from "/assets/js/vendor/firebase-runtime.js";
-import { showToast } from './ui-core-v129.js?v=1.2.303';
+import { showToast } from './ui-core-v129.js?v=1.2.304';
 import { logError } from './utils.js';
 import { ACCOUNT_PASSWORD_POLICY_VERSION, evaluatePassword, firstPasswordPolicyError } from './modules/core/password-policy.js';
 import { authSessionFence } from './auth-session-fence.js';
@@ -17,6 +17,8 @@ const normalizeLanguage = (value, fallback = 'it') => {
 
 let pendingMfaResolver = null;
 let pendingLoginPermit = null;
+// Durante login e MFA la navigazione spetta al form.
+let explicitLoginPending = false;
 const RESET_POLICY_MARKER = 'codex_password_reset_policy_v1';
 
 async function consumePasswordResetPolicyMarker(user) {
@@ -183,6 +185,7 @@ async function finalizeLogin(user, email, permit) {
 }
 
 async function login(email, password, rememberDevice = true) {
+    explicitLoginPending = true;
     try {
         LOG("LOGIN START");
         pendingMfaResolver = null;
@@ -190,14 +193,18 @@ async function login(email, password, rememberDevice = true) {
         pendingLoginPermit = permit;
         await setPersistence(auth, rememberDevice ? browserLocalPersistence : browserSessionPersistence);
         const userCredential = await signInWithEmailAndPassword(auth, email, password);
-        return await finalizeLogin(userCredential.user, email, permit);
+        const result = await finalizeLogin(userCredential.user, email, permit);
+        if (!result?.mfaRequired) explicitLoginPending = false;
+        return result;
     } catch (error) {
+        explicitLoginPending = false;
         if (error.code === 'auth/multi-factor-auth-required') {
             pendingMfaResolver = getMultiFactorResolver(auth, error);
             const hasTotp = pendingMfaResolver.hints.some(
                 hint => hint.factorId === TotpMultiFactorGenerator.FACTOR_ID
             );
             if (!hasTotp) throw new Error("Secondo fattore configurato ma non supportato da questa app.");
+            explicitLoginPending = true;
             return { mfaRequired: true };
         }
         logError("Auth Login", error);
@@ -221,14 +228,19 @@ async function login(email, password, rememberDevice = true) {
 
 async function completeTotpLogin(code, email) {
     if (!pendingMfaResolver) throw new Error("Sessione 2FA scaduta. Ripeti il login.");
-    const resolver = pendingMfaResolver;
-    const permit = pendingLoginPermit;
-    const hint = resolver.hints.find(
-        item => item.factorId === TotpMultiFactorGenerator.FACTOR_ID
-    );
-    const assertion = TotpMultiFactorGenerator.assertionForSignIn(hint.uid, code);
-    const credential = await resolver.resolveSignIn(assertion);
-    return finalizeLogin(credential.user, email || credential.user.email, permit);
+    explicitLoginPending = true;
+    try {
+        const resolver = pendingMfaResolver;
+        const permit = pendingLoginPermit;
+        const hint = resolver.hints.find(
+            item => item.factorId === TotpMultiFactorGenerator.FACTOR_ID
+        );
+        const assertion = TotpMultiFactorGenerator.assertionForSignIn(hint.uid, code);
+        const credential = await resolver.resolveSignIn(assertion);
+        return await finalizeLogin(credential.user, email || credential.user.email, permit);
+    } finally {
+        explicitLoginPending = false;
+    }
 }
 
 /**
@@ -268,9 +280,10 @@ function checkAuthState() {
         LOG(`[AUTH CHECK] State: ${user ? 'authenticated' : 'guest'}, Path: ${path}, isAuthPage: ${isAuthPage}`);
 
         if (sessionStorage.getItem('codex_explicit_logout') === '1' || new URLSearchParams(window.location.search).has('authCheck')) return;
+        if (explicitLoginPending && isAuthPage) return;
         let permit;
         try { permit = await authSessionFence.readPermit(); } catch { return; }
-        if (!permit) return;
+        if (!permit || (isAuthPage && explicitLoginPending)) return;
         if (user) {
             try {
                 await user.reload();
@@ -297,6 +310,7 @@ function checkAuthState() {
                 if (token.claims.email_verified !== true) await currentUser.getIdToken(true);
             }
             if (auth.currentUser?.uid !== currentUser.uid || !await authSessionFence.isCurrent(permit)) return;
+            if (isAuthPage && explicitLoginPending) return;
             if (hasCompleteRecoveryIntent(window.location)) { window.location.replace(COMPLETE_RECOVERY_PATH); return; }
             if (path.includes('login.html') && reauthFlow === 'password-change') {
                 LOG("[AUTH] Reauthentication completed, returning to password change");

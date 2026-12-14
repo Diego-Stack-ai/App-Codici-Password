@@ -1,5 +1,29 @@
 # Incarico corrente
 
+## 14/12/2026 — Rilascio web 1.2.304
+
+Diego chiede di passare alla 1.2.304 per pubblicarla. Codex cura il cambio versione, il commit sul ramo della PR #397, la validazione, il merge dopo i controlli e l’avvio manuale di Hosting su master con approvazione production. Nessuna autoapprovazione. Le regole Firestore per le notifiche presenti nella PR richiedono un rilascio distinto. Esclusi deploy backend, interventi sui dati e modifiche a Storage. Il 403 degli allegati rimane da diagnosticare.
+
+## 14/12/2026 — Validazione GitHub della candidata 1.2.304
+
+Diego conferma in chat il passaggio dalla copia locale alla validazione GitHub. Codex è l’unico esecutore di questo passaggio. Sono autorizzati commit su ramo separato codex/integrazione-304 e apertura della richiesta di revisione verso master per i controlli automatici. Perimetro limitato all’integrazione su 19c05bba, con prove sintetiche. Restano esclusi approvazione, merge, deploy, dati reali, accesso a Firebase remoto e modifiche ai rami di Claude. La versione dell’app resta 1.2.303 fino alla preparazione del rilascio. Il 403 in produzione rimane aperto.
+
+## 14/12/2026 — Integrazione locale candidata 1.2.304
+
+Diego autorizza Codex a verificare il ramo dipendenze 19c05bba, integrare i controlli automatici, correggere il test di preflight, verificare accesso, notifiche e allegati in copia isolata. Ammessi solo dati sintetici e servizi emulati per le prove applicative. Esclusi push, merge, rilascio, Firebase remoto e dati reali. Il 403 in produzione resta da verificare separatamente.
+
+<a id="security-dependencies-304-2026-12-14"></a>
+
+## Risoluzione vulnerabilità dipendenze — solo preparazione
+
+Diego autorizza in chat del 14/12/2026 la verifica e correzione delle vulnerabilità delle dipendenze segnalate da GitHub Dependabot (39 avvisi: 4 critiche, 29 alte, 6 moderate). Claude Code è l'unico scrittore di questo incarico; Codex rivede. Base `master` `13a86692cc21b4957972ee13fc13ae82e72ebab9`. Il perimetro è esclusivamente le dipendenze necessarie, i relativi lockfile, gli adattamenti strettamente necessari e i test di regressione — nessun codice applicativo oltre quanto richiesto dagli adattamenti, nessuna Rule, nessun dato reale.
+
+Verifica preliminare (`npm audit`, accesso diretto alle API Dependabot non disponibile — 403 "Resource not accessible by integration"): 18 pacchetti vulnerabili in root (2 critici, 2 alti, 14 moderati secondo npm, 41 avvisi GHSA distinti), 3 in `functions/` (tutti e tre già coperti dalle PR Dependabot aperte #390, #392, #393). La PR #394 copre `cross-spawn` in root. Perimetro di questo incarico: solo le vulnerabilità di root NON coperte da PR aperte; nessuna modifica a `functions/package.json`/lockfile per evitare duplicazioni.
+
+Autorizzati: ramo `claude/security-dependencies-304`, commit, push. Esclusi: merge, deploy, modifica a Firebase remoto, Rules, dati reali, PR #391, #387, progetto PROVA, Security Key, test offensivi.
+
+Consegna: tabella GHSA/CVE con esito per ciascuna vulnerabilità, test eseguiti localmente, limiti espliciti (collaudo emulatore non eseguibile in questa sandbox). DA_VERIFICARE da Codex. Pubblicazione valutata separatamente.
+
 <a id="busta-vault-a1-2026-12-01"></a>
 
 ## Secret Key, PR-A1 — busta della Vault lato server, solo preparazione

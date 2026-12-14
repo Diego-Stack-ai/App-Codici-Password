@@ -58,3 +58,16 @@ test('email verification cannot turn an old explicit attempt into admission afte
     await assert.rejects(f.run('refreshEmailVerification()'),{code:'auth/session-changed'});
     assert.equal(await f.fence.readPermit(),null);
 });
+test('listener during explicit login does not navigate and resumes afterwards',async()=>{
+ const f=fixture();let notify,release,started;
+ const ready=new Promise(r=>started=r);
+ Object.assign(f.context,{URLSearchParams,navigator:{onLine:true},onAuthStateChanged:(_,fn)=>notify=fn});
+ f.user.getIdTokenResult=async()=>({claims:{email_verified:true}});
+ f.context.getDoc=async()=>{started();await new Promise(r=>release=r);return {exists:()=>true,data:()=>({})}};
+ f.run('checkAuthState()');
+ const pending=f.run("login('synthetic@example.invalid','SYNTHETIC-PASSWORD')");
+ await ready;await notify(f.user);
+ assert.equal(f.context.window.location.href,undefined);
+ release();await pending;await notify(f.user);
+ assert.equal(f.context.window.location.href,'home_page.html');
+});

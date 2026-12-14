@@ -22,5 +22,10 @@
     "eslint": "^9.39.2",
     "eslint-config-google": "^0.14.0"
   },
+  "overrides": {
+    "cross-spawn": "7.1.2",
+    "fast-xml-parser": "5.12.1",
+    "websocket-driver": "0.8.3"
+  },
   "private": true
 }
