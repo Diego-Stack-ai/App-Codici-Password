@@ -1,5 +1,9 @@
 # Incarico corrente
 
+## 14/12/2026 — Rilascio web 1.2.304
+
+Diego chiede di passare alla 1.2.304 per pubblicarla. Codex cura il cambio versione, il commit sul ramo della PR #397, la validazione, il merge dopo i controlli e l’avvio manuale di Hosting su master con approvazione production. Nessuna autoapprovazione. Le regole Firestore per le notifiche presenti nella PR richiedono un rilascio distinto. Esclusi deploy backend, interventi sui dati e modifiche a Storage. Il 403 degli allegati rimane da diagnosticare.
+
 ## 14/12/2026 — Validazione GitHub della candidata 1.2.304
 
 Diego conferma in chat il passaggio dalla copia locale alla validazione GitHub. Codex è l’unico esecutore di questo passaggio. Sono autorizzati commit su ramo separato codex/integrazione-304 e apertura della richiesta di revisione verso master per i controlli automatici. Perimetro limitato all’integrazione su 19c05bba, con prove sintetiche. Restano esclusi approvazione, merge, deploy, dati reali, accesso a Firebase remoto e modifiche ai rami di Claude. La versione dell’app resta 1.2.303 fino alla preparazione del rilascio. Il 403 in produzione rimane aperto.
