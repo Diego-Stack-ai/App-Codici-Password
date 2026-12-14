@@ -1,5 +1,17 @@
 # Incarico corrente
 
+<a id="security-dependencies-304-2026-12-14"></a>
+
+## Risoluzione vulnerabilità dipendenze — solo preparazione
+
+Diego autorizza in chat del 14/12/2026 la verifica e correzione delle vulnerabilità delle dipendenze segnalate da GitHub Dependabot (39 avvisi: 4 critiche, 29 alte, 6 moderate). Claude Code è l'unico scrittore di questo incarico; Codex rivede. Base `master` `13a86692cc21b4957972ee13fc13ae82e72ebab9`. Il perimetro è esclusivamente le dipendenze necessarie, i relativi lockfile, gli adattamenti strettamente necessari e i test di regressione — nessun codice applicativo oltre quanto richiesto dagli adattamenti, nessuna Rule, nessun dato reale.
+
+Verifica preliminare (`npm audit`, accesso diretto alle API Dependabot non disponibile — 403 "Resource not accessible by integration"): 18 pacchetti vulnerabili in root (2 critici, 2 alti, 14 moderati secondo npm, 41 avvisi GHSA distinti), 3 in `functions/` (tutti e tre già coperti dalle PR Dependabot aperte #390, #392, #393). La PR #394 copre `cross-spawn` in root. Perimetro di questo incarico: solo le vulnerabilità di root NON coperte da PR aperte; nessuna modifica a `functions/package.json`/lockfile per evitare duplicazioni.
+
+Autorizzati: ramo `claude/security-dependencies-304`, commit, push. Esclusi: merge, deploy, modifica a Firebase remoto, Rules, dati reali, PR #391, #387, progetto PROVA, Security Key, test offensivi.
+
+Consegna: tabella GHSA/CVE con esito per ciascuna vulnerabilità, test eseguiti localmente, limiti espliciti (collaudo emulatore non eseguibile in questa sandbox). DA_VERIFICARE da Codex. Pubblicazione valutata separatamente.
+
 <a id="busta-vault-a1-2026-12-01"></a>
 
 ## Secret Key, PR-A1 — busta della Vault lato server, solo preparazione

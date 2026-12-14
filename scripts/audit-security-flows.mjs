@@ -323,7 +323,7 @@ assert.doesNotMatch(deployWorkflow, /assistant-local-ai|local-ai-packages|AI 2 p
     'Il deploy Hosting contiene ancora passaggi dei pacchetti AI rimossi');
 assert.match(deployWorkflow, /Recheck master and deploy Hosting only[\s\S]*?firebase\.js deploy[\s\S]*?Verify deployed manifest and critical assets[\s\S]*?Record deployed commit[\s\S]*?GITHUB_SHA[\s\S]*?GITHUB_STEP_SUMMARY/,
     'Il workflow non verifica e registra lo SHA distribuito dopo il deploy');
-assert.equal(JSON.parse(packageJson).devDependencies?.['firebase-tools'], '15.35.0', 'La Firebase CLI non è fissata a una versione');
+assert.equal(JSON.parse(packageJson).devDependencies?.['firebase-tools'], '15.39.0', 'La Firebase CLI non è fissata a una versione');
 assert.doesNotMatch(loginHtml, /id="recovery-code"|id="recovery-form-group"/, 'Il recupero manuale non deve raccogliere codici');
 assert.match(loginHtml, /<button type="button" id="btn-use-recovery-code"/, 'Assistenza 2FA assente');
 assert.match(login, /showAlertModal\(t\('auth_use_recovery'\), t\('auth_recovery_help'\)/, 'Istruzioni assistenza mancanti');
