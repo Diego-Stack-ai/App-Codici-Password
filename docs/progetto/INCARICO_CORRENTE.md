@@ -1,5 +1,17 @@
 # Incarico corrente
 
+## 15/12/2026 — Validazione GitHub 1.2.305
+
+Diego autorizza Codex a caricare la correzione allegati sul ramo separato codex/allegati-1.2.305, aprire la Pull Request verso master e verificare la CI. Inclusa la proposta di rilascio manuale separato della sola funzione allegati. Nessun merge, deploy o intervento su Firebase in questo passaggio. La verifica del 403 in produzione resta aperta.
+
+## 15/12/2026 — Preparazione locale 1.2.305
+
+Diego autorizza la preparazione dopo il collaudo con JPG sintetico in PROVA. Codex integra in copia isolata la correzione per identificativi uguali in schede diverse e prepara uno scope manuale separato per la sola funzione allegati. Conservare App Check e revoca. Nessun push, merge o rilascio di produzione in questo passaggio. Restano da verificare gli allegati storici reali e i 403.
+
+## 15/12/2026 — Allegati Account, candidato locale
+
+Diego chiede di completare il lavoro sugli allegati. Codex integra e verifica in copia isolata la lettura e il caricamento nelle schede Account personali e aziendali, in Dati Azienda e nelle Scadenze. Solo dati sintetici e servizi locali. Esclusi pubblicazione, operazioni Firebase remote e modifiche ai permessi. Nessun via libera per il rilascio.
+
 ## 14/12/2026 — Rilascio web 1.2.304
 
 Diego chiede di passare alla 1.2.304 per pubblicarla. Codex cura il cambio versione, il commit sul ramo della PR #397, la validazione, il merge dopo i controlli e l’avvio manuale di Hosting su master con approvazione production. Nessuna autoapprovazione. Le regole Firestore per le notifiche presenti nella PR richiedono un rilascio distinto. Esclusi deploy backend, interventi sui dati e modifiche a Storage. Il 403 degli allegati rimane da diagnosticare.

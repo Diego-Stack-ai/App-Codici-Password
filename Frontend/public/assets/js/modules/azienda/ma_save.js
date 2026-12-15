@@ -8,16 +8,16 @@ import {confirmFrameAction} from '../core/vault-frame-client.js';
  */
 
 import { state } from './ma_state.js';
-import { db, storage } from '../../firebase-config.js?v=1.2.304';
+import { db, storage } from '../../firebase-config.js?v=1.2.305';
 import { doc, updateDoc, serverTimestamp, runTransaction } from "/assets/js/vendor/firebase-runtime.js";
 import { deleteCompany, companyDeletionMessage } from './company-list-service.js';
-import { ref, uploadBytes, getDownloadURL, deleteObject } from "/assets/js/vendor/firebase-runtime.js";
+import { ref, deleteObject } from "/assets/js/vendor/firebase-runtime.js";
 import { createElement, setChildren } from '../../dom-utils.js';
 import { showToast, showConfirmModal } from '../../ui-core-v129.js';
 import { t } from '../../translations.js';
 import { logError } from '../../utils.js';
 import { encrypt, ensureVaultKeyMaterial } from '../core/security-manager.js';
-import { createStorageObjectName, encryptAttachmentFile, validateAttachmentFile } from '../shared/attachment-security.js';
+import { uploadEmbedded, encryptAttachmentFile, validateAttachmentFile } from '../shared/attachment-security.js';
 
 function sameContactValue(left, right) {
     if (left === right) return true;
@@ -180,19 +180,14 @@ export async function saveAzienda() {
             for (const file of state.selectedFiles) {
                 stage = 'validazione';
                 validateAttachmentFile(file);
-                const storagePath = `users/${state.currentUid}/aziende_allegati/${createStorageObjectName(file)}`;
-                const sRef = ref(storage, storagePath);
                 stage = 'cifratura';
                 const encryptedFile = await encryptAttachmentFile(file, vaultKeyMaterial);
                 stage = 'caricamento';
-                const snap = await uploadBytes(sRef, encryptedFile.blob, {
-                    contentType: 'application/octet-stream', customMetadata: { encrypted: 'v1' }
-                });
+                const storagePath = await uploadEmbedded(savedUid,'aziende',savedCompanyId,file,encryptedFile);
                 uploadedThisAttempt.push(storagePath);
-                stage = 'lettura del collegamento';
-                const url = await getDownloadURL(snap.ref);
+                if(state.currentUid!==savedUid||state.currentAziendaId!==savedCompanyId)throw Error('FRAME_TARGET_CHANGED');
                 newAtt.push({
-                    name: file.name, url, storagePath, type: file.type, size: file.size,
+                    name: file.name, storagePath, type: file.type, size: file.size,
                     encryption: encryptedFile.metadata, date: new Date().toISOString()
                 });
             }
@@ -208,6 +203,9 @@ export async function saveAzienda() {
                     const snap = await transaction.get(ref);
                     if (!snap.exists()) throw new Error('Azienda non disponibile');
                     const current = snap.data();
+                    if (!sameContactValue(current.allegati ?? [], original.allegati ?? [])) {
+                        throw new Error('Allegati modificati: ricarica prima di salvare.');
+                    }
                     for (const key of ['emails', 'aziendaEmail', 'aziendaEmailPassword', 'phoneAccountLinks', 'telefonoAzienda', 'faxAzienda', 'referenteCellulare']) {
                         if (!sameContactValue(current[key] ?? null, original[key] ?? null)) throw new Error('Contatti modificati: ricarica prima di salvare.');
                     }
@@ -245,13 +243,13 @@ export async function saveAzienda() {
             throw innerErr;
         }
     } catch (e) {
-        const denied = ['storage/unauthorized', 'permission-denied'].includes(e?.code);
+        const denied = ['storage/unauthorized', 'permission-denied', 'functions/permission-denied'].includes(e?.code);
         logError("Save", new Error((stage || 'azienda') + (denied ? ' negato' : ' fallito')));
         if (committed) {
             showToast('Azienda salvata. Riapri la scheda.', 'success');
             return;
         }
-        const known = e.message === SITE_HAS_UTILITIES || e.message?.startsWith('Scollega') || e.message?.startsWith('Contatti modificati');
+        const known = e.message?.startsWith('Allegati modificati') || e.message === SITE_HAS_UTILITIES || e.message?.startsWith('Scollega') || e.message?.startsWith('Contatti modificati');
         const detail = stage ? `Errore durante la fase di ${stage}.${denied ? ' Accesso negato.' : ''}` : t('error_generic');
         showToast(known ? e.message : detail + (uncertain ? ' Riapri la scheda e verifica prima di riprovare.' : ''), "error");
         if (uncertain) return;

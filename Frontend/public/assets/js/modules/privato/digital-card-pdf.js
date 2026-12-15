@@ -1,4 +1,4 @@
-import {auth} from '../../firebase-config.js?v=1.2.304';
+import {auth} from '../../firebase-config.js?v=1.2.305';
 import {onAuthStateChanged} from '/assets/js/vendor/firebase-runtime.js';
 import {isVaultUnlocked, ensureVaultKeyMaterial} from '../core/security-manager.js';
 import {executeFrameNativeAction} from '../core/vault-frame-client.js';

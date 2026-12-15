@@ -160,7 +160,9 @@ test('static audit: every exported callable goes through the revocation-aware on
     assert.match(index, /const onCall = createRevocationAwareOnCall\(\{baseOnCall, getFirestore, HttpsError\}\);/);
     assert.equal((index.match(/baseOnCall/g) || []).length, 2, 'baseOnCall usato solo per costruire onCall');
     const exported = [...index.matchAll(/^exports\.(\w+) = onCall\(/gm)].map(match => match[1]);
-    assert.equal(exported.length, 33);
+    assert.equal(exported.length, 34);
+    assert.ok(exported.includes('transferAccountAttachment'));
+    assert.match(index, /exports\.transferAccountAttachment = onCall\(\s*\{[^}]*enforceAppCheck: true/);
     const exempt = [...index.matchAll(/^exports\.(\w+) = onCall\(\s*(?:\/\/[^\n]*\n\s*)?\{[^}]*revocationExempt: true/gm)].map(match => match[1]);
     assert.deepEqual(exempt.sort(), [...REVOCATION_EXEMPT_CALLABLES].sort(), 'esattamente le esclusioni decise');
     assert.equal((index.match(/revocationExempt/g) || []).length, 2);

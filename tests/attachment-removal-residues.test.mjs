@@ -185,7 +185,7 @@ test('azienda: compensate only fresh uploads before submission, preserve links o
     const start = maSave.indexOf('const newAtt =');
     const end = maSave.indexOf('} catch (e) {', start);
     assert.ok(start > 0 && end > start);
-    for (const fail of ['url', 'reply', 'navigation', 'none']) {
+    for (const fail of ['changed', 'stale', 'reply', 'navigation', 'none']) {
         const deleted = [];
         const old = {storagePath: 'old'};
         let stored = [old];
@@ -195,11 +195,14 @@ test('azienda: compensate only fresh uploads before submission, preserve links o
             data: {emails: {extra: []}}, vaultKeyMaterial: null, storage: {}, db: {},
             ref: (_, path) => path, doc: () => ({}), validateAttachmentFile() {}, createStorageObjectName: () => 'fresh',
             encryptAttachmentFile: async () => ({}), uploadBytes: async ref => ({ref}),
-            getDownloadURL: async () => { if (fail === 'url') throw Error(fail); return 'demo'; },
+            uploadEmbedded: async () => {
+                if (fail === 'changed') ctx.state.currentAziendaId='other';
+                return 'users/owner/aziende_allegati/fresh';
+            },
             deleteObject: async path => deleted.push(path),
-            sameContactValue: () => true, checkUtilitySites() {},
+            sameContactValue: (left,right) => JSON.stringify(left) === JSON.stringify(right), checkUtilitySites() {},
             runTransaction: async (_, callback) => {
-                await callback({get: async () => ({exists: () => true, data: () => ({})}),
+                await callback({get: async () => ({exists: () => true, data: () => fail === 'stale' ? {allegati:[{storagePath:'other'}]} : {}}),
                     update: (_, data) => { stored = data.allegati; }});
                 if (fail === 'reply') throw Error(fail);
             },
@@ -207,10 +210,11 @@ test('azienda: compensate only fresh uploads before submission, preserve links o
         };
         const run = vm.runInNewContext(`(async () => {let stage, committed, uncertain; ${maSave.slice(start, end)} })()`, ctx);
         if (fail === 'none') await run;
-        else await assert.rejects(run, {message: fail});
+        else if (fail === 'stale') await assert.rejects(run, /Allegati modificati/);
+        else await assert.rejects(run, {message: fail === 'changed' ? 'FRAME_TARGET_CHANGED' : fail});
         const fresh = 'users/owner/aziende_allegati/fresh';
-        assert.deepEqual(deleted, fail === 'url' ? [fresh] : []);
-        assert.deepEqual(Array.from(stored, a => a.storagePath), fail === 'url' ? ['old'] : ['old', fresh]);
+        assert.deepEqual(deleted, fail === 'changed' ? [fresh] : []);
+        assert.deepEqual(Array.from(stored, a => a.storagePath), ['changed','stale'].includes(fail) ? ['old'] : ['old', fresh]);
     }
 });
 
@@ -220,15 +224,16 @@ test('company account: preview and open report only the failed stage and approve
     for (const stage of ['chiave', 'Storage', 'decifratura', 'visualizzazione', 'ok']) {
         const output = [];
         const attempt = (step, value) => {
-            if (stage === step) throw Object.assign(Error('PRIVATE_DETAIL'), {code: step === 'Storage' ? 'storage/unauthorized' : 'PRIVATE_CODE'});
+            if (stage === step) throw Object.assign(Error('PRIVATE_DETAIL'), {code: step === 'Storage' ? 'functions/permission-denied' : 'PRIVATE_CODE'});
             return value;
         };
         const preview = {classList: {remove() {}, add() {}}};
         const ctx = vm.createContext({
+            _ownerUid: 'owner', _currentAziendaId:'co', _currentId:'acct',
             _active: () => true, _readOnly: false, storage: {}, ref: () => ({}), isChunkedAttachment: () => false,
             attachment: {storagePath: 'PRIVATE_PATH', name: 'PRIVATE_NAME', encryption: {}}, preview,
             decideAttachmentContent: () => ({kind: 'image'}), ensureVaultKeyMaterial: () => attempt('chiave', {}),
-            getBytes: () => attempt('Storage', new Uint8Array(2)), decryptAttachmentBytes: () => attempt('decifratura', new Uint8Array(1)),
+            transfer: () => attempt('Storage', new Uint8Array(2)), decryptAttachmentBytes: () => attempt('decifratura', new Uint8Array(1)),
             URL: {createObjectURL: () => attempt('visualizzazione', 'blob:demo')}, Blob, _previewUrls: [],
             createElement: () => ({}), setChildren: () => output.push('preview'), openDecryptedAttachment: () => output.push(attempt('visualizzazione', 'open')),
             logError: (_, detail) => output.push(String(detail)), showToast: msg => output.push(msg)
@@ -237,9 +242,35 @@ test('company account: preview and open report only the failed stage and approve
         await vm.runInContext('openAttachment(attachment)', ctx);
         if (stage === 'ok') assert.deepEqual(output, ['preview', 'open']);
         else {
-            const expected = stage === 'Storage' ? 'Storage · storage/unauthorized' : stage;
+            const expected = stage === 'Storage' ? 'Storage · functions/permission-denied' : stage;
             assert.equal(preview.textContent, 'Anteprima non disponibile · ' + expected);
             assert.deepEqual(output, [expected, expected, 'Impossibile aprire l’allegato cifrato · ' + expected]);
         }
+    }
+});
+
+test('Scadenze: distinguish rejected save, lost reply and incomplete cleanup', async () => {
+    for (const phase of ['permission-denied','unavailable','cleanup','ok']) {
+        const removed=[];
+        const old='users/user/scadenze/item/old';
+        const fresh='users/user/scadenze/item/fresh';
+        let stored=old;
+        const ctx=vm.createContext({
+            LOG() {}, validateDeadlineNotice:()=>14,validateDeadlineFrequency:()=>7,
+            getDeadline:async()=>({attachments:[{storagePath:old}]}),ensureVaultKeyMaterial:async()=>1,
+            validateAttachmentFile(){},encryptAttachmentFile:async()=>({metadata:{}}),uploadEmbedded:async()=>fresh,
+            deadlineRecipientFields:()=>({}),Timestamp:{now:()=>1},db:{},storage:{},doc:()=>1,ref:(_,p)=>p,
+            updateDoc:async(_,data)=>{
+                if(phase!=='permission-denied')stored=data.attachments[0].storagePath;
+                if(['permission-denied','unavailable'].includes(phase))throw Object.assign(Error(phase),{code:phase});
+            },
+            deleteObject:async path=>{if(phase==='cleanup')throw Error('cleanup');removed.push(path)}
+        });
+        vm.runInContext(strip(deadlineSave),ctx);
+        const run=ctx.saveDeadline({user:{uid:'user'},editingDeadlineId:'item',mode:'generali',data:{},selectedFiles:[{}]});
+        if(['permission-denied','unavailable'].includes(phase))await assert.rejects(run,{code:phase});
+        else assert.equal((await run).cleanupPending,phase==='cleanup');
+        assert.equal(stored,phase==='permission-denied'?old:fresh);
+        assert.deepEqual(removed,phase==='permission-denied'?[fresh]:phase==='ok'?[old]:[]);
     }
 });

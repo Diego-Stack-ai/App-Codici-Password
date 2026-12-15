@@ -250,6 +250,7 @@ self.__OFFLINE_ASSETS = [
   "assets/js/modules/settings/vault-format-census-model.js",
   "assets/js/modules/settings/vault-format-census-probe.js",
   "assets/js/modules/settings/vault-format-census-service.js",
+  "assets/js/modules/shared/account-attachment-transfer.js",
   "assets/js/modules/shared/account-avatar.js",
   "assets/js/modules/shared/account-banking-view.js",
   "assets/js/modules/shared/account-embedded-widgets.js",

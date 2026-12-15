@@ -199,3 +199,6 @@ export function openExternalUrl(rawUrl) {
         return false;
     }
 }
+
+export const uploadEmbedded = async (...args) => (await import('./account-attachment-transfer.js')).uploadEmbedded(...args);
+export const readEmbedded = async (...args) => (await import('./account-attachment-transfer.js')).readEmbedded(...args);

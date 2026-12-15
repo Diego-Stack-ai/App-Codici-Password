@@ -22,7 +22,7 @@ onInviteCreated onInviteWritten onPrivateAccountWritten onCompanyAccountWritten 
 onScadenzaDeleted purgeExpiredAuditEvents manageFullVaultRecovery readRecoveryBackupAsset`.trim().split(/\s+/).sort());
 export const EXCLUDED_FUNCTIONS = Object.freeze(['manageBackupRestoreV2', 'createMfaRecoveryCodes', 'recoverMfaWithCode', 'revokeAllSessions',
     'registerVaultAuth', 'initializeVaultEnvelope', 'replaceVaultEnvelope', 'readVaultEnvelopeHistory', 'restoreVaultEnvelope',
-    'resolveVaultAuthContest'].sort());
+    'resolveVaultAuthContest', 'transferAccountAttachment'].sort());
 export function verifyRecoveryCanaryWorkflow(source) {
     const workflow = parseYaml(source), input = workflow.on?.workflow_dispatch?.inputs?.release_scope;
     // Accept only complete historical/current contracts or the bounded B3 proposal.
@@ -33,11 +33,13 @@ export function verifyRecoveryCanaryWorkflow(source) {
     const hasRevoke = input?.options?.includes('revoke-all-sessions');
     assert.ok(!hasFrameRules || hasMfaResponse, 'Frame Rules requires the complete current workflow contract');
     const hasPurge = input?.options?.includes('purge-archived-account');
+    const hasAttachments = input?.options?.includes('account-attachments');
+    assert.ok(!hasAttachments || hasPurge);
     assert.ok(!hasPurge || hasRevoke);
     assert.ok(!hasRevoke || hasFrameRules, 'revokeAllSessions scope requires the complete current workflow contract');
     assert.deepEqual(input?.options, ['hosting', 'recovery-prerequisites-disabled',
         ...(hasMfaResponse ? ['mfa-recovery-response'] : []), ...(hasFrameRules ? ['vault-frame-rules'] : []),
-        ...(hasRevoke ? ['revoke-all-sessions'] : []), ...(hasPurge ? ['purge-archived-account'] : [])]);
+        ...(hasRevoke ? ['revoke-all-sessions'] : []), ...(hasPurge ? ['purge-archived-account'] : []), ...(hasAttachments ? ['account-attachments'] : [])]);
     assert.equal(input.type, 'choice'); assert.equal(input.default, 'hosting'); assert.equal(input.required, true);
     const deploy = workflow.jobs?.deploy;
     assert.equal(deploy.if, "github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master'");
@@ -67,7 +69,7 @@ export function verifyRecoveryCanaryWorkflow(source) {
     assert.equal(manifest.if, hasMfaResponse ? "inputs.release_scope == 'hosting'" : "inputs.release_scope != 'recovery-prerequisites-disabled'");
     if (hasMfaResponse) assert.equal(mfa.if, "inputs.release_scope == 'mfa-recovery-response'");
     assert.equal(install.if, hasRevoke
-        ? "inputs.release_scope == 'recovery-prerequisites-disabled' || inputs.release_scope == 'mfa-recovery-response' || inputs.release_scope == 'revoke-all-sessions'" + (hasPurge ? " || inputs.release_scope == 'purge-archived-account'" : '')
+        ? "inputs.release_scope == 'recovery-prerequisites-disabled' || inputs.release_scope == 'mfa-recovery-response' || inputs.release_scope == 'revoke-all-sessions'" + (hasPurge ? " || inputs.release_scope == 'purge-archived-account'" : '') + (hasAttachments ? " || inputs.release_scope == 'account-attachments'" : '')
         : hasMfaResponse
         ? "inputs.release_scope == 'recovery-prerequisites-disabled' || inputs.release_scope == 'mfa-recovery-response'"
         : "inputs.release_scope == 'recovery-prerequisites-disabled'");
@@ -92,7 +94,8 @@ export function verifyRecoveryCanaryWorkflow(source) {
     ]);
     for (const [enabled, scope, callable] of [
         [hasRevoke, 'revoke-all-sessions', 'revokeAllSessions'],
-        [hasPurge, 'purge-archived-account', 'purgeArchivedAccount']
+        [hasPurge, 'purge-archived-account', 'purgeArchivedAccount'],
+        [hasAttachments, 'account-attachments', 'transferAccountAttachment']
     ]) {
         const revokeName = `Recheck master and deploy ${callable} only`;
         const revokes = deploy.steps.filter(step => step.name === revokeName);

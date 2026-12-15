@@ -34,7 +34,8 @@ const sources = Object.fromEntries(await Promise.all(Object.entries(paths)
 // funzione di apertura, che è l'ultima del file.
 const deadlineSource = strip(await readFile(
     new URL('../Frontend/public/assets/js/modules/scadenze/dettaglio_scadenza.js', import.meta.url), 'utf8'));
-const deadlineFunction = deadlineSource.slice(deadlineSource.indexOf('async function openDeadlineAttachment('));
+const deadlineFunction = deadlineSource.slice(deadlineSource.indexOf('async function openDeadlineAttachment('))
+    .replace("await import('../shared/account-attachment-transfer.js')", 'globalThis');
 assert.ok(deadlineFunction.includes('openExternalUrl') && deadlineFunction.includes('openDecryptedAttachment'),
     'la funzione delle Scadenze deve essere estratta per intero');
 
@@ -97,6 +98,10 @@ function realm(kind) {
         setTimeout: () => 0, clearTimeout() {}, navigator: {onLine: true},
         storage: {}, db: {}, ref: (_storage, path) => path, doc: (_db, ...path) => path.join('/'),
         collection: (_db, ...path) => path.join('/'),
+        transfer: async (owner, company, account, id) => {
+            reads.push({owner, company, account, id});
+            return state.ciphertext;
+        },
         getBytes: async (path, cap) => { reads.push({path, cap}); return state.ciphertext; },
         ensureVaultKeyMaterial: async () => { state.keyRequests++; return VAULT_KEY; },
         closeAttachmentSourcePicker() {}, selectAttachmentSource: async () => null,
@@ -112,7 +117,12 @@ function realm(kind) {
     }));
     const expose = kind === 'incorporato' ? 'globalThis.openCompanyAttachment = openCompanyAttachment;'
         : 'globalThis.openAttachment = openAttachment;';
-    vm.runInContext(`${securityModule}\n${sources[kind]}\n${SPY}\n${expose}`, context);
+    const filteredSecurity = securityModule.replace(/^const readEmbedded = .*$/m, '');
+    context.readEmbedded = async (uid, scope, id, item) => {
+        reads.push({uid, scope, id, path: item.storagePath});
+        return state.ciphertext;
+    };
+    vm.runInContext(`${filteredSecurity}\n${sources[kind]}\n${SPY}\n${expose}`, context);
     let mount = null;
     if (kind === 'privato') {
         mount = context.initPrivateAttachmentModule({ownerId: 'A', accountId: 'one', readOnly: false});
@@ -124,7 +134,7 @@ function realm(kind) {
         lock: () => events.dispatchEvent(new Event('vault-session-locked')),
         changeUid: uid => { auth.currentUser = {uid}; for (const callback of observers) callback(auth.currentUser); },
         invalidate: () => { state.active = false; mount?.destroy(); },
-        open: attachment => (kind === 'incorporato' ? context.openCompanyAttachment(attachment, () => state.active)
+        open: attachment => (kind === 'incorporato' ? context.openCompanyAttachment(attachment, () => state.active, 'company')
             : context.openAttachment(attachment))};
 }
 
@@ -140,7 +150,11 @@ function deadlineRealm() {
         URL, Blob, TextEncoder, TextDecoder, crypto, console: {warn() {}}, Date, setTimeout: () => 0,
         btoa: value => Buffer.from(value, 'binary').toString('base64'),
         atob: value => Buffer.from(value, 'base64').toString('binary'),
-        storage: {}, ref: (_storage, path) => path,
+        auth: {currentUser:{uid:"A"}}, storage: {}, ref: (_storage, path) => path,
+        transfer: async (owner, company, account, id) => {
+            reads.push({owner, company, account, id});
+            return state.ciphertext;
+        },
         getBytes: async (path, cap) => { reads.push({path, cap}); return state.ciphertext; },
         ensureVaultKeyMaterial: async () => { state.keyRequests++; return VAULT_KEY; },
         showToast: (...args) => toasts.push(args), logError: (...args) => errors.push(args)
@@ -149,7 +163,7 @@ function deadlineRealm() {
         + 'globalThis.openDeadlineAttachment = openDeadlineAttachment;', context);
     return {opened, toasts, errors, reads, decrypts, state,
         invalidate: () => { state.active = false; },
-        open: attachment => context.openDeadlineAttachment(attachment, () => state.active)};
+        open: (attachment, id, source) => context.openDeadlineAttachment(attachment, () => state.active, id, source)};
 }
 
 const openers = [
@@ -240,7 +254,7 @@ test('T-29: a sessione invalidata il ramo legacy non apre nulla', async () => {
 
 test('allegato incorporato: lock e cambio UID durante chiave/byte/decifratura impediscono apertura tardiva', async () => {
     const sealed = await sealedAttachment();
-    for (const phase of ['ensureVaultKeyMaterial', 'getBytes', 'decryptAttachmentBytes']) {
+    for (const phase of ['ensureVaultKeyMaterial', 'readEmbedded', 'decryptAttachmentBytes']) {
         for (const action of ['lock', 'changeUid']) {
             const f = realm('incorporato'); f.state.ciphertext = sealed.ciphertext;
             let entered, release;
@@ -277,7 +291,7 @@ test('allegato incorporato: azioni del rendering precedente e contenitore rimoss
 test('allegato incorporato: errore di lettura dopo lock non mostra errore tardivo e rimuove osservatori', async () => {
     const f = realm('incorporato');
     let reject;
-    f.context.getBytes = async () => new Promise((_resolve, fail) => { reject = fail; });
+    f.context.readEmbedded = async () => new Promise((_resolve, fail) => { reject = fail; });
     const pending = f.open({encryption: {}, storagePath: CIPHERTEXT_PATH});
     await new Promise(setImmediate);
     f.lock(); reject(new DOMException('Synthetic cancellation', 'AbortError'));
@@ -296,8 +310,11 @@ test('T-29: il ramo cifrato è diverso — Vault Key, byte con tetto, decifratur
     await f.open(sealed.attachment);
     assert.equal(f.state.keyRequests, 1, 'la Vault Key viene richiesta una volta');
     assert.equal(f.reads.length, 1, 'i byte vengono letti da Storage');
-    assert.equal(f.reads[0].path, CIPHERTEXT_PATH);
-    assert.equal(f.reads[0].cap, 32 * 1024 * 1024 + 1024, 'la lettura porta il tetto di 32 MB');
+    if (kind === 'privato') {
+        assert.deepEqual(f.reads[0], {owner:'A',company:null,account:'one',id:'cifrato'});
+    } else {
+        assert.deepEqual(f.reads[0], {uid:'A',scope:'aziende',id:'company',path:CIPHERTEXT_PATH});
+    }
     assert.equal(f.decrypts.length, 1, 'il payload viene decifrato');
     assert.equal(f.decrypts[0].vaultKey, VAULT_KEY, 'la decifratura usa la chiave del Vault');
     assert.equal(f.decrypts[0].size, sealed.ciphertext.length, 'la decifratura riceve il ciphertext letto');
@@ -326,4 +343,47 @@ test('T-29: nel ramo cifrato manca il percorso o l\'involucro è malformato', as
     assert.deepEqual(malformed.opened, [], 'un involucro non valido non apre nulla');
     assert.equal(malformed.errors.length, 1, 'l\'errore viene registrato');
     assert.match(malformed.toasts[0][0], /Impossibile aprire/);
+});
+
+test('Account transfer enforces encrypted size limit, generation and session before returning bytes', async () => {
+    const source = strip(await readFile(new URL('../Frontend/public/assets/js/modules/shared/account-attachment-transfer.js', import.meta.url), 'utf8'));
+    const auth = {currentUser: {uid: 'A'}};
+    const parts = [];
+    const ctx = vm.createContext({auth, functions: {}, atob, httpsCallable: (_functions, name) => {
+        assert.equal(name, 'transferAccountAttachment');
+        return async request => {
+            assert.equal(request.owner, 'A');
+            assert.equal(request.id, 'cifrato');
+            assert.equal(request.op, 'read');
+            return {data: parts.shift()(request)};
+        };
+    }});
+    vm.runInContext(source,ctx);
+    const open = () => ctx.transfer('A', null, 'one', 'cifrato');
+    parts.push(() => ({total: 32*1024*1024+17}));
+    await assert.rejects(open(), /size/);
+    const span = 4*1024*1024+16;
+    parts.push(() => ({total: span+1, generation:'first', body:Buffer.alloc(span).toString('base64')}),
+        request => {
+            assert.equal(request.offset, span);
+            assert.equal(request.generation, 'first');
+            return {total: span+1, generation:'second',body:'AA=='};
+        });
+    await assert.rejects(open(), /range/);
+    parts.push(() => {auth.currentUser = null;return {};});
+    await assert.rejects(open(), /session/);
+    assert.equal(parts.length,0);
+});
+
+test('Scadenze apre il collegamento cifrato tramite la scheda account di origine', async () => {
+    const sealed = await sealedAttachment();
+    for (const company of [null, 'office']) {
+        const f = deadlineRealm();
+        f.state.ciphertext = sealed.ciphertext;
+        const linked = {...sealed.attachment, linkedSource:{type:'accountAttachment', id:'file'}};
+        await f.open(linked, 'due', {type:'account', context:company ? 'company':'private', companyId:company, id:'one'});
+        assert.deepEqual(f.reads, [{owner:'A',company,account:'one',id:'file'}]);
+        assert.equal(f.opened.length,1);
+        assert.equal(f.toasts.length,0);
+    }
 });
