@@ -17,7 +17,8 @@ const source = strip(await readFile(new URL('dettaglio_account_privato.js', root
     .replaceAll("import('../shared/account-note-editor.js')", "Promise.resolve({initAccountNoteEditor() {}})")
     .replace(/import\('\.\.\/shared\/account-shared-credentials\.js\?v=\d+\.\d+\.\d+'\)/, 'loadCredentials()')
     .replace(/import\('\.\.\/shared\/account-embedded-widgets\.js\?v=\d+\.\d+\.\d+'\)/, 'loadWidgets()');
-const attachments = strip(await readFile(new URL('dettaglio-privato-attachments.js', root), 'utf8'));
+const attachments = strip(await readFile(new URL('dettaglio-privato-attachments.js', root), 'utf8'))
+    .replace("import('../shared/chunked-attachment-security.js')", 'Promise.resolve({encryptAttachmentFileInChunks: globalThis.encryptAttachmentFileInChunks})');
 const sharing = strip(await readFile(new URL('dettaglio-privato-sharing.js', root), 'utf8'));
 const tick = () => new Promise(setImmediate);
 const deferred = () => { let resolve; return {promise: new Promise(done => { resolve = done; }), resolve}; };
@@ -153,8 +154,17 @@ function attachmentFixture() {
         showConfirmModal: async () => true, showToast() {}, showAlertModal: async () => {}, logError() {}, t: testTranslate,
         storage: {}, db: {}, ref: (_storage, path) => path, doc: (_db, ...path) => path.join('/'), collection: (_db, ...path) => path.join('/'),
         deleteObject: async path => operations.push(['storage-delete', path]), deleteDoc: async path => operations.push(['document-delete', path]),
-        uploadBytes: async path => { operations.push(['upload', path]); return {ref: path}; },
-        getDownloadURL: async () => 'https://example.invalid', addDoc: async (path, data) => operations.push(['add', path, data]),
+        crypto: {randomUUID: () => 'file'},
+        transfer: async (owner, company, account, id, file, encrypted, mime) => {
+            if (!file) return new Uint8Array([1]);
+            operations.push(['upload', owner, company, account, id, encrypted, mime]);
+            return true;
+        },
+        addDoc: async (...args) => operations.push(['add', ...args]),
+        encryptAttachmentFileInChunks: async (_file, _key, {onChunk}) => ({
+            chunks: [await onChunk({index: 0, progress: 1, blob: {}})], metadata: {chunked: true}
+        }),
+        block: async (...args) => args[4] === 'putBlock' ? {storagePath: 'synthetic'} : context.finish(...args),
         serverTimestamp: () => 'time', ensureVaultKeyMaterial: async () => 'key',
         MAX_ATTACHMENT_BYTES: 32 * 1024 * 1024, MAX_LARGE_VIDEO_BYTES: 512 * 1024 * 1024,
         validateAttachmentFile() {},
@@ -168,7 +178,7 @@ function attachmentFixture() {
         listPrivateAccountAttachments: async () => [],
         createElement: (tag, props = {}, children = []) => node({tag, ...props, children}), clearElement: element => { element.children = []; },
         setChildren: (element, children) => { element.children = children; },
-        getBytes: async () => new Uint8Array([1]), decryptAttachmentBytes: async () => new Uint8Array([2]),
+        decryptAttachmentBytes: async () => new Uint8Array([2]),
         openDecryptedAttachment: () => operations.push(['open']), openExternalUrl: () => true
     }));
     vm.runInContext(attachments, context);
@@ -194,11 +204,11 @@ test('private upload stops after late encryption or upload and never writes meta
     for (const stage of ['encrypt', 'upload']) {
         const f = attachmentFixture(), gate = deferred(); f.init();
         if (stage === 'encrypt') f.context.encryptAttachmentFile = () => gate.promise;
-        else f.context.uploadBytes = async path => { f.operations.push(['upload', path]); return gate.promise; };
+        else f.context.transfer = async (...args) => { f.operations.push(['upload', ...args.slice(0, 4)]); return gate.promise; };
         const pending = f.context.handleFileUpload(f.nodes['input-file']); await tick(); f.init('B');
-        gate.resolve(stage === 'encrypt' ? {blob: {}, metadata: {}} : {ref: 'old'}); await pending;
+        gate.resolve(stage === 'encrypt' ? {blob: {}, metadata: {}} : true); await pending;
         assert.equal(f.operations.filter(([kind]) => kind === 'add').length, 0);
-        assert.equal(f.operations.filter(([kind]) => kind === 'upload').length, stage === 'upload' ? 1 : 0);
+        assert.deepEqual(f.operations, stage === 'upload' ? [['upload', 'owner', null, 'A', 'file']] : []);
     }
 });
 
@@ -208,9 +218,7 @@ test('private file inputs and selector timers belong to their original account',
     assert.notEqual(f.nodes['input-file'], oldInput); assert.equal(oldInput.onchange, null); assert.equal(oldInput.value, '');
     await oldChange(); assert.equal(f.operations.length, 0); assert.equal(f.timers.size, 0);
     await f.nodes['input-file'].onchange();
-    const added = f.operations.find(([kind]) => kind === 'add');
-    assert.equal(added[1], 'users/owner/accounts/B/attachments');
-    assert.equal(added[2].storagePath, 'users/owner/accounts/B/attachments/file');
+    assert.deepEqual(f.operations, [['upload', 'owner', null, 'B', 'file', {blob: {}, metadata: {version: 1}}, 'text/plain']]);
 });
 
 test('private late attachment list and decrypted bytes cannot render or open after teardown', async () => {
@@ -242,14 +250,20 @@ test('private attachment failures expose only the stage and allowlisted codes un
     for (const [step, code, label] of [
         ['ensureVaultKeyMaterial', 'private', 'chiave'],
         ['encryptAttachmentFile', 'private', 'cifratura'],
-        ['uploadBytes', 'storage/unauthorized', 'Storage · storage/unauthorized'],
-        ['uploadBytes', 'storage/unauthorized/private', 'Storage'],
-        ['addDoc', 'permission-denied', 'scheda · permission-denied'],
-        ['addDoc', 'private', 'scheda']
+        ['transfer', 'storage/unauthorized', 'Storage · storage/unauthorized'],
+        ['transfer', 'storage/unauthorized/private', 'Storage'],
+        ['transfer', 'functions/permission-denied', 'Storage · functions/permission-denied'],
+        ['transfer', 'functions/permission-denied/private', 'Storage'],
+        ['finish', 'permission-denied', 'scheda · permission-denied'],
+        ['finish', 'private', 'scheda']
     ]) {
         const f = attachmentFixture();
         const status = f.nodes['attachment-operation-status'] = {textContent: ''};
         f.init();
+        if (step === 'finish') {
+            f.context.doc = () => ({id: 'file'});
+            f.nodes['input-file'].files = [{name: 'Synthetic.mp4', type: 'video/mp4', size: f.context.MAX_ATTACHMENT_BYTES + 1}];
+        }
         f.context[step] = async () => { throw Object.assign(Error('private name/path/key'), {code}); };
         await f.nodes['input-file'].onchange();
         assert.equal(status.textContent, 'Caricamento · ' + label);
@@ -265,12 +279,12 @@ test('opening diagnostics discard private error details and clear on retry', asy
     f.context.logError = (...args) => logs.push(args);
     f.init();
     const encrypted = {...attachment, encryption: {version: 1}};
-    const read = f.context.getBytes;
-    f.context.getBytes = async () => { throw Object.assign(Error('private URL'), {code:'storage/object-not-found'}); };
+    const read = f.context.transfer;
+    f.context.transfer = async () => { throw Object.assign(Error('private URL'), {code:'storage/object-not-found'}); };
     await f.context.openAttachment(encrypted);
     assert.equal(status.textContent, 'Apertura · Storage · storage/object-not-found');
     assert.deepEqual(logs, [['OpenEncryptedAttachment', 'Storage · storage/object-not-found']]);
-    f.context.getBytes = read;
+    f.context.transfer = read;
     await f.context.openAttachment(encrypted);
     assert.equal(status.textContent, '');
 });
