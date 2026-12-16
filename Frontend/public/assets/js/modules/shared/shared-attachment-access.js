@@ -1,5 +1,5 @@
 import {confirmFrameAction} from '../core/vault-frame-client.js';
-import {auth, functions} from '../../firebase-config.js?v=1.2.304';
+import {auth, functions} from '../../firebase-config.js?v=1.2.305';
 import {httpsCallable} from '/assets/js/vendor/firebase-runtime.js';
 import {
     decryptAttachmentBytesWithFileKey,
@@ -108,3 +108,12 @@ export async function unwrapReceivedAttachmentFileKey({
 
 export const decryptReceivedPrivateAttachment = options => decryptReceivedAttachment(options);
 export const decryptReceivedCompanyAttachment = options => decryptReceivedAttachment(options);
+
+// Load transport only when a file is actually requested.
+export async function transfer(...args) {
+    return (await import('./account-attachment-transfer.js')).transfer(...args);
+}
+
+export async function block(...args) {
+    return (await import('./account-attachment-transfer.js')).block(...args);
+}

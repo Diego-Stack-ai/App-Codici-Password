@@ -123,6 +123,10 @@ exports.registerSharingIdentity = onCall(
     {region: 'europe-west1', enforceAppCheck: true}, request => sharedAttachments.register(request));
 exports.publishSharedAttachmentEnvelopes = onCall(
     {region: 'europe-west1', enforceAppCheck: true}, request => sharedAttachments.publish(request));
+const transferAccountAttachment = require('./account-attachment-transfer');
+exports.transferAccountAttachment = onCall(
+    {region: 'europe-west1', enforceAppCheck: true, timeoutSeconds: 120, memory: '512MiB', concurrency: 2},
+    request => transferAccountAttachment(request, {db: getFirestore(), bucket: getStorage().bucket()}));
 exports.uploadProfileDocumentAttachment = onCall(
     {region: 'europe-west1', enforceAppCheck: true, timeoutSeconds: 120, memory: '512MiB'},
     request => profileDocumentAttachments.upload(request));

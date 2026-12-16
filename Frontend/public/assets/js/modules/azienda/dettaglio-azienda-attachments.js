@@ -1,3 +1,4 @@
+import {block, transfer} from '../shared/shared-attachment-access.js';
 import {confirmFrameAction} from '../core/vault-frame-client.js';
 /**
  * DETTAGLIO ACCOUNT AZIENDA — ATTACHMENTS MODULE (V1.0)
@@ -6,10 +7,10 @@ import {confirmFrameAction} from '../core/vault-frame-client.js';
  * Init: initAttachmentModule(ctx)
  */
 
-import { db, storage } from '../../firebase-config.js?v=1.2.304';
+import { db, storage } from '../../firebase-config.js?v=1.2.305';
 import {decideAttachmentContent} from '../shared/attachment-content-policy.mjs';
-import { doc, collection, addDoc, setDoc, deleteDoc, serverTimestamp } from "/assets/js/vendor/firebase-runtime.js";
-import { ref, uploadBytes, deleteObject, getBytes } from "/assets/js/vendor/firebase-runtime.js";
+import { doc, collection, deleteDoc } from "/assets/js/vendor/firebase-runtime.js";
+import { ref, deleteObject } from "/assets/js/vendor/firebase-runtime.js";
 import { createElement, setChildren, clearElement } from '../../dom-utils.js';
 import { showToast, showConfirmModal } from '../../ui-core-v129.js';
 import { t } from '../../translations.js';
@@ -125,7 +126,6 @@ export async function handleFileUpload(input, {initialMode = 'free', skipImageEd
 
     showToast(file.size > MAX_ATTACHMENT_BYTES ? 'Preparazione video a blocchi…' : 'Caricamento in corso...', 'info');
     let stage = 'chiave';
-    const uploadedPaths = [];
     const uploadFeedback = file.size > MAX_ATTACHMENT_BYTES
         ? await beginLargeAttachmentUploadFeedback(file)
         : null;
@@ -144,13 +144,7 @@ export async function handleFileUpload(input, {initialMode = 'free', skipImageEd
                 binding: attachmentRef.id,
                 onChunk: async chunk => {
                     if (!active()) throw new Error('ATTACHMENT_UPLOAD_ABORTED');
-                    const storagePath = `users/${owner}/aziende/${company}/accounts/${account}/attachments/${attachmentRef.id}/chunks/${String(chunk.index).padStart(4, '0')}.bin`;
-                    stage = 'Storage';
-                    await uploadBytes(ref(storage, storagePath), chunk.blob, {
-                        contentType: 'application/octet-stream',
-                        customMetadata: {encrypted: 'v1', chunk: String(chunk.index)}
-                    });
-                    uploadedPaths.push(storagePath);
+                    const {storagePath}=await block(owner,company,account,attachmentRef.id,'putBlock',chunk.index,chunk.blob,{size:file.size,type:resolvedMime});
                     const progress = Math.floor(chunk.progress * 100);
                     uploadFeedback?.update(progress);
                     if (progress === 100 || progress - lastProgress >= 10) {
@@ -162,33 +156,13 @@ export async function handleFileUpload(input, {initialMode = 'free', skipImageEd
             });
             if (!active()) throw new Error('ATTACHMENT_UPLOAD_ABORTED');
             stage = 'scheda';
-            await setDoc(attachmentRef, {
-                name: file.name,
-                type: resolvedMime || 'application/octet-stream',
-                size: file.size,
-                chunks: encryptedFile.chunks,
-                encryption: encryptedFile.metadata,
-                createdAt: serverTimestamp()
-            });
+            await block(owner,company,account,attachmentRef.id,'finish',0,null,{size:file.size,type:resolvedMime,name:file.name,chunks:encryptedFile.chunks,encryption:encryptedFile.metadata});
         } else {
-            const storagePath = `users/${owner}/aziende/${company}/accounts/${account}/attachments/${createStorageObjectName(file)}`;
             stage = 'cifratura';
             const encryptedFile = await encryptAttachmentFile(file, vaultKey, {mimeType: resolvedMime});
             if (!active()) return;
             stage = 'Storage';
-            await uploadBytes(ref(storage, storagePath), encryptedFile.blob, {
-                contentType: 'application/octet-stream', customMetadata: { encrypted: 'v1' }
-            });
-            if (!active()) return;
-            stage = 'scheda';
-            await addDoc(colRef, {
-                name: file.name,
-                storagePath,
-                type: resolvedMime || 'application/octet-stream',
-                size: file.size,
-                encryption: encryptedFile.metadata,
-                createdAt: serverTimestamp()
-            });
+            await transfer(owner,company,account,crypto.randomUUID(),file,encryptedFile,resolvedMime);
         }
 
         if (!active()) return;
@@ -197,10 +171,6 @@ export async function handleFileUpload(input, {initialMode = 'free', skipImageEd
         stage = 'elenco';
         await loadAttachments();
     } catch (e) {
-        // La risposta può perdersi anche dopo il commit dei metadati.
-        if (stage !== 'scheda' && stage !== 'elenco') {
-            await Promise.allSettled(uploadedPaths.map(storagePath => deleteObject(ref(storage, storagePath))));
-        }
         if (!active()) return;
         logError("UploadAttachment", failureStage(stage, e));
         uploadFeedback?.fail(e);
@@ -318,7 +288,7 @@ function renderAttachments(list, active = _active) {
 
 function failureStage(stage, error) {
     const allowed = stage === 'Storage'
-        ? ['storage/unauthorized', 'storage/unauthenticated', 'storage/object-not-found',
+        ? ['functions/permission-denied', 'functions/unauthenticated', 'functions/unavailable', 'functions/deadline-exceeded', 'storage/unauthorized', 'storage/unauthenticated', 'storage/object-not-found',
             'storage/retry-limit-exceeded', 'storage/canceled', 'storage/quota-exceeded']
         : stage === 'scheda' || stage === 'elenco'
             ? ['permission-denied', 'unauthenticated', 'unavailable'] : [];
@@ -341,7 +311,7 @@ async function loadVisibleImagePreview(attachment, preview, active = _active) {
         if (!vaultKey) throw new Error("VAULT_LOCKED");
         if (!active()) return;
         stage = 'Storage';
-        const bytes = await getBytes(ref(storage, attachment.storagePath), 32 * 1024 * 1024 + 1024);
+        const bytes = await transfer(_ownerUid,_currentAziendaId,_currentId,attachment.id);
         if (!active()) return;
         stage = 'decifratura';
         const clear = _readOnly
@@ -402,7 +372,7 @@ async function openAttachment(attachment) {
                     attachment,
                     fileKeyBytes,
                     isActive: active,
-                    loadChunk: chunk => getBytes(ref(storage, chunk.storagePath), Number(chunk.encryptedSize) + 1024)
+                    loadChunk: chunk => block(_ownerUid,_currentAziendaId,_currentId,attachment.id,'readBlock',chunk.index)
                 });
             } finally {
                 fileKeyBytes.fill(0);
@@ -410,7 +380,7 @@ async function openAttachment(attachment) {
             return;
         }
         stage = 'Storage';
-        const bytes = await getBytes(ref(storage, attachment.storagePath), 32 * 1024 * 1024 + 1024);
+        const bytes = await transfer(_ownerUid,_currentAziendaId,_currentId,attachment.id);
         if (!active()) return;
         stage = 'decifratura';
         const clear = _readOnly
@@ -444,16 +414,26 @@ async function deleteAttachment(att) {
     if (!active() || !ok) return;
 
     try {
-        await confirmFrameAction('permanent-delete', {owner, company, account, id: att.id});
+        const current = await confirmFrameAction('permanent-delete', {owner, company, account, id: att.id});
         if (!active()) return;
-        const storagePaths = att?.encryption?.chunked === true && Array.isArray(att?.chunks)
-            ? att.chunks.map(chunk => chunk.storagePath).filter(Boolean)
-            : [att.storagePath].filter(Boolean);
-        const deleted = await Promise.allSettled(storagePaths.map(path => deleteObject(ref(storage, path))));
-        if (deleted.some(result => result.status === 'rejected')) throw new Error('ATTACHMENT_STORAGE_DELETE_FAILED');
-        if (!active()) return;
-        const docRef = doc(db, "users", owner, "aziende", company, "accounts", account, "attachments", att.id);
-        await deleteDoc(docRef);
+        if (att.encryption) {
+            const {removeEncrypted} = await import('../shared/account-attachment-transfer.js');
+            if (!active()) return;
+            const result = await removeEncrypted(owner,company,account,att,current);
+            if (result.cleanupPending && active()) {
+                showToast('Allegato rimosso dalla scheda. Eliminazione del file da verificare.', 'warning');
+                return await loadAttachments();
+            }
+        } else {
+            const storagePaths = att?.encryption?.chunked === true && Array.isArray(att?.chunks)
+                ? att.chunks.map(chunk => chunk.storagePath).filter(Boolean)
+                : [att.storagePath].filter(Boolean);
+            const deleted = await Promise.allSettled(storagePaths.map(path => deleteObject(ref(storage, path))));
+            if (deleted.some(result => result.status === 'rejected')) throw new Error('ATTACHMENT_STORAGE_DELETE_FAILED');
+            if (!active()) return;
+            const docRef = doc(db, "users", owner, "aziende", company, "accounts", account, "attachments", att.id);
+            await deleteDoc(docRef);
+        }
 
         if (!active()) return;
         showToast("Allegato eliminato", "success");

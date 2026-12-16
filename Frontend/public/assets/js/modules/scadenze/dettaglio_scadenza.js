@@ -1,3 +1,4 @@
+import {readEmbedded} from '../shared/attachment-security.js';
 import {vaultFrameClient} from '../core/vault-frame-client.js';
 import {authSessionFence} from '../../auth-session-fence.js';
 import {createDeadlineDeleteGuard} from './deadline-delete-guard.mjs';
@@ -7,7 +8,7 @@ import {createDeadlineDeleteGuard} from './deadline-delete-guard.mjs';
  */
 
 import { getFooterReady } from '../../footer-state.js';
-import { auth, db, enableAppCheck, functions, storage } from '../../firebase-config.js?v=1.2.304';
+import { auth, db, enableAppCheck, functions, storage } from '../../firebase-config.js?v=1.2.305';
 import { deleteDoc, doc, serverTimestamp, updateDoc, runTransaction, onAuthStateChanged } from "/assets/js/vendor/firebase-runtime.js";
 import { deleteObject, getBytes, ref } from "/assets/js/vendor/firebase-runtime.js";
 import { httpsCallable } from "/assets/js/vendor/firebase-runtime.js";
@@ -440,7 +441,7 @@ function renderDeadlineContents(scadenza, mount) {
         clearElement(attCont);
         const items = scadenza.attachments.map(a => {
             const attachment = {...a, encryption: a.encryption ? {...a.encryption} : null};
-            return createElement('button', { type: 'button', onclick: () => openDeadlineAttachment(attachment, active), className: 'detail-list-item clickable' }, [
+            return createElement('button', { type: 'button', onclick: () => openDeadlineAttachment(attachment, active,scadenza.received ? null : scadenza.id, scadenza.sourceRef), className: 'detail-list-item clickable' }, [
                 createElement('div', { className: 'detail-list-item-left' }, [
                     createElement('div', { className: 'detail-list-icon-box' }, [
                         createElement('span', { className: `material-symbols-outlined`, textContent: 'description' })
@@ -516,7 +517,7 @@ function renderDeadlineContents(scadenza, mount) {
     }
 }
 
-async function openDeadlineAttachment(attachment, active) {
+async function openDeadlineAttachment(attachment, active, deadlineId, source) {
     if (!active()) return;
     try {
         if (!attachment.encryption) {
@@ -526,7 +527,19 @@ async function openDeadlineAttachment(attachment, active) {
         if (!attachment.storagePath) throw new Error('Percorso allegato mancante.');
         const vaultKey = await ensureVaultKeyMaterial();
         if (!active()) return;
-        const bytes = await getBytes(ref(storage, attachment.storagePath), 32 * 1024 * 1024 + 1024);
+        let bytes;
+        if (deadlineId && attachment.linkedSource?.type === 'accountAttachment' && source?.type === 'account') {
+            const {transfer} = await import('../shared/account-attachment-transfer.js');
+            if (!active()) return;
+            const company = source.context === 'company' ? source.companyId : null;
+            if (source.context !== 'private' && !company) throw Error('ACCOUNT_SOURCE_INVALID');
+            bytes = await transfer(auth.currentUser.uid, company, source.id, attachment.linkedSource.id,
+                null, null, null, {expectedPath: attachment.storagePath});
+        } else if (deadlineId && !attachment.linkedSource) {
+            bytes = await readEmbedded(auth.currentUser.uid, 'scadenze', deadlineId, attachment);
+        } else {
+            bytes = await getBytes(ref(storage, attachment.storagePath), 32 * 1024 * 1024 + 1024);
+        }
         if (!active()) return;
         const clear = await decryptAttachmentBytes(bytes, attachment.encryption, vaultKey);
         if (!active()) return;

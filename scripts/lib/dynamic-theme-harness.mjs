@@ -39,7 +39,7 @@ export async function buildDynamicBundle(publicRoot) {
     ['frame-navigation.js',`${denied} export const navigateDocument=denied,beginFrameLogout=denied,handleFrameBack=denied;`],
     ['utils.js',`export const logError=(label,error)=>{throw error};export const formatDateToIT=value=>String(value);`],
     ['attachment-security.js',`${denied} export const MAX_ATTACHMENT_BYTES=33554432;export const encryptAttachmentFile=denied,decryptAttachmentBytes=denied,openDecryptedAttachment=denied,validateAttachmentFile=denied,createStorageObjectName=denied,openExternalUrl=denied,resolveAccountAttachmentMime=denied,unwrapAttachmentFileKey=denied,validateAccountAttachmentFile=denied;`],
-    ['shared-attachment-access.js',`${denied} export const decryptReceivedPrivateAttachment=denied,syncPrivateAttachmentAccess=denied,unwrapReceivedAttachmentFileKey=denied,decryptReceivedCompanyAttachment=denied,syncCompanyAttachmentAccess=denied;`],
+    ['shared-attachment-access.js',`${denied} export const block=denied,transfer=denied,decryptReceivedPrivateAttachment=denied,syncPrivateAttachmentAccess=denied,unwrapReceivedAttachmentFileKey=denied,decryptReceivedCompanyAttachment=denied,syncCompanyAttachmentAccess=denied;`],
     ['image-crop-editor.js',`${denied} export const editImageBeforeUpload=denied;`],
     ['chunked-attachment-security.js',`${denied} export const encryptAttachmentFileInChunks=denied,decryptAttachmentChunkBytesWithFileKey=denied,isChunkedAttachment=denied,validateChunkedAttachmentManifest=denied,streamDecryptedAttachmentChunks=denied,openChunkedDecryptedAttachment=denied;`],
     ['card-attachment-capture.js',`${denied} export const captureCardAttachment=denied,consumeAttachmentInitialMode=()=> 'free';`]

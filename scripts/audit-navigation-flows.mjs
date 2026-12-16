@@ -88,8 +88,18 @@ assert.match(deadline, /await saveDeadline\(\{/,
     'Il form Scadenza non delega la persistenza al servizio dedicato');
 assert.doesNotMatch(deadline, /uploadBytes\(|writeBatch\(|addDoc\(/,
     'Il form Scadenza contiene ancora dettagli Storage o Firestore della persistenza');
-assert.match(deadlineSaveService, /contentType: 'application\/octet-stream'[\s\S]+encrypted: 'v1'/,
-    'Il servizio Scadenze non conserva il contratto degli allegati cifrati');
+const attachmentSecurity = await read('Frontend/public/assets/js/modules/shared/attachment-security.js');
+const transferClient = await read('Frontend/public/assets/js/modules/shared/account-attachment-transfer.js');
+const transferServer = await read('functions/account-attachment-transfer.js');
+const assembleAttachment = await read('functions/assemble-attachment.js');
+assert.match(deadlineSaveService, /const encryptedFile = await encryptAttachmentFile\(file, vaultKeyMaterial\);\s*const storagePath = await uploadEmbedded\(userId,\s*'scadenze',\s*deadlineId,\s*file,\s*encryptedFile\);[\s\S]+encryption: encryptedFile\.metadata/,
+    'Scadenze deve trasferire il file cifrato e conservarne i metadati');
+assert.match(attachmentSecurity, /import\('\.\/account-attachment-transfer\.js'\)\)\.uploadEmbedded\(\.\.\.args\)/);
+assert.match(transferClient, /function uploadEmbedded\([^)]+\)\s*\{\s*const storagePath=await transfer\([^;]+,file,encrypted,file\.type,/);
+assert.match(transferClient, /httpsCallable\(functions,'transferAccountAttachment'[\s\S]+reader\.readAsDataURL\(encrypted\.blob\.slice\(offset,offset\+unit\)\)[\s\S]+await call\(\{\.\.\.data,offset,body,[^}]+encryption:encrypted\.metadata/);
+assert.match(transferServer, /const options\s*=\s*\{[^;]+metadata:\s*\{contentType:\s*'application\/octet-stream',\s*metadata:\s*\{encrypted:\s*'v1'\}\}\};[\s\S]+require\('\.\/assemble-attachment'\)\(\{[^}]+destination,options\}\);\s*else await destination\.save\(bytes,options\)/,
+    'Il trasferimento finale deve conservare il tipo binario e il marcatore di cifratura anche per upload multiparte');
+assert.match(assembleAttachment, /destination\.createWriteStream\(options\)/);
 assert.match(deadlineSaveService, /await runTransaction\(db,[\s\S]+transaction\.set\(deadlineRef, deadlineData\)[\s\S]+expiryReference/,
     'Il servizio Scadenze non mantiene atomico il collegamento ai documenti Profilo');
 assert.match(deadlineList, /canSwipeLeft:\s*\(\)\s*=>\s*true/,

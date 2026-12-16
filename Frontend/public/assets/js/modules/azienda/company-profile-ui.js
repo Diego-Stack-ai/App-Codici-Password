@@ -1,11 +1,11 @@
 import {frameMediaLifetime} from '../core/vault-frame-client.js';
 async function manageLinkedAccount(action, context, reload) {
     try {
-        const management = await import('../shared/profile-account-management.js?v=1.2.304');
+        const management = await import('../shared/profile-account-management.js?v=1.2.305');
         await management[action](context, reload);
     } catch { showToast(t('company_accounts_load_error'), 'error'); }
 }
-import { auth, db } from '../../firebase-config.js?v=1.2.304';
+import { auth, db } from '../../firebase-config.js?v=1.2.305';
 import { onAuthStateChanged } from '/assets/js/vendor/firebase-runtime.js';
 import { doc, runTransaction, deleteField, updateDoc } from '/assets/js/vendor/firebase-runtime.js';
 import { createElement, setChildren } from '../../dom-utils.js';
@@ -219,7 +219,7 @@ export function initCompanyProfile(data, companyId, {buildVCard, reload, openQRZ
         const lifetime = frameMediaLifetime({signal: new AbortController().signal, requireUnlocked: false});
         const value = buildVCard({...data, qrConfig: config});
         const isCurrent = () => lifetime.valid() && ownerUid && auth.currentUser?.uid === ownerUid && qr.isConnected && opener?.isConnected;
-        return import('../shared/contact-export.js?v=1.2.304').then(module => {
+        return import('../shared/contact-export.js?v=1.2.305').then(module => {
             if (isCurrent()) return module.openContactExport({value, holder: {company: true, companyName: data.ragioneSociale},
                 mode, opener, isCurrent, signal: lifetime.signal, target: {scope: 'company-vcard', companyId}});
         }).catch(() => {if (isCurrent()) showToast(t('contact_export_failed'), 'error');}).finally(() => lifetime.dispose());

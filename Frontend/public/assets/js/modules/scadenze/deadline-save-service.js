@@ -1,24 +1,22 @@
-import { db, storage } from '../../firebase-config.js?v=1.2.304';
+import { db, storage } from '../../firebase-config.js?v=1.2.305';
 import {
     addDoc,
     arrayUnion,
     collection,
     doc,
     deleteObject,
-    getDownloadURL,
     ref,
     runTransaction,
     setDoc,
     Timestamp,
     updateDoc,
-    uploadBytes
 } from '/assets/js/vendor/firebase-runtime.js';
 import { LOG } from '../../logger.js';
 import { ensureVaultKeyMaterial } from '../core/security-manager.js';
 import { getDeadline } from '../data/vault-repository.js';
 import {normalizeProfileDateInputValue} from '../privato/profile-model.js';
 import {
-    createStorageObjectName,
+    uploadEmbedded,
     encryptAttachmentFile,
     validateAttachmentFile
 } from '../shared/attachment-security.js';
@@ -34,7 +32,6 @@ const CONFIG_DOCUMENT_BY_MODE = Object.freeze({
 async function uploadDeadlineAttachments({ userId, deadlineId, files, onProgress }) {
     if (!files.length) return [];
     const vaultKeyMaterial = await ensureVaultKeyMaterial();
-    const folderId = deadlineId || `new_${Date.now()}`;
     const uploaded = [];
     LOG(`[FRONTEND-TRACE] Inizio upload di ${files.length} file...`);
 
@@ -42,17 +39,10 @@ async function uploadDeadlineAttachments({ userId, deadlineId, files, onProgress
         const file = files[index];
         validateAttachmentFile(file);
         onProgress?.({ phase: 'upload', current: index + 1, total: files.length });
-        const storagePath = `users/${userId}/scadenze/${folderId}/${createStorageObjectName(file)}`;
-        const storageRef = ref(storage, storagePath);
         const encryptedFile = await encryptAttachmentFile(file, vaultKeyMaterial);
-        const snapshot = await uploadBytes(storageRef, encryptedFile.blob, {
-            contentType: 'application/octet-stream',
-            customMetadata: { encrypted: 'v1' }
-        });
-        const url = await getDownloadURL(snapshot.ref);
+        const storagePath = await uploadEmbedded(userId,'scadenze',deadlineId,file,encryptedFile);
         uploaded.push({
             name: file.name,
-            url,
             storagePath,
             type: file.type,
             size: file.size,
@@ -105,7 +95,7 @@ async function persistDeadlineDocument({
             const [profileSnapshot, deadlineSnapshot] = await Promise.all([
                 transaction.get(profileRef), transaction.get(deadlineRef)
             ]);
-            if (!profileSnapshot.exists()) throw new Error('Profilo non disponibile');
+            if (!profileSnapshot.exists()) throw Object.assign(new Error('Profilo non disponibile'), {code: 'profile-missing-before-write'});
             if (!deadlineSnapshot.exists()) throw new Error('Scadenza non disponibile');
             const documents = profileSnapshot.data()?.documenti || [];
             if (!Array.isArray(documents)) throw new Error('Documenti del Profilo non validi');
@@ -136,7 +126,7 @@ async function persistDeadlineDocument({
         const profileRef = doc(db, 'users', userId);
         await runTransaction(db, async transaction => {
             const profileSnapshot = await transaction.get(profileRef);
-            if (!profileSnapshot.exists()) throw new Error('Profilo non disponibile');
+            if (!profileSnapshot.exists()) throw Object.assign(new Error('Profilo non disponibile'), {code: 'profile-missing-before-write'});
             const documents = profileSnapshot.data()?.documenti || [];
             if (!Array.isArray(documents)) throw new Error('Documenti del Profilo non validi');
             const sourceDocument = documents.find(item => item.id === profileDocumentLinkDraft.profileDocumentId);
@@ -288,8 +278,10 @@ export async function saveDeadline({
             deadlineData
         });
     } catch (error) {
-        await removeDeadlineAttachmentObjects(user.uid, uploadedAttachments).catch(cleanupError =>
-            console.warn('[TRACE] cleanup upload scadenza fallito:', cleanupError));
+        // A lost response may follow a committed write. Only compensate a definite rejection.
+        if (['permission-denied', 'invalid-argument', 'profile-missing-before-write'].includes(error?.code)) {
+            await removeDeadlineAttachmentObjects(user.uid, uploadedAttachments).catch(() => {});
+        }
         throw error;
     }
 
@@ -299,7 +291,13 @@ export async function saveDeadline({
         const path = deadlineAttachmentPath(user.uid, item);
         return path && !retainedPaths.has(path);
     });
-    await removeDeadlineAttachmentObjects(user.uid, removedAttachments);
+    let cleanupPending = false;
+    try {
+        await removeDeadlineAttachmentObjects(user.uid, removedAttachments);
+    } catch {
+        // The metadata write is already confirmed. Never submit the edit again for a cleanup error.
+        cleanupPending = true;
+    }
     LOG(`[FRONTEND-TRACE] Documento ${finalDeadlineId} salvato. Trigger backend atteso.`);
 
     if (!editingDeadlineId && data.name) {
@@ -308,6 +306,7 @@ export async function saveDeadline({
 
     return Object.freeze({
         deadlineId: finalDeadlineId,
+        cleanupPending,
         consumedProfileDocumentDraft: Boolean(!editingDeadlineId && profileDocumentLinkDraft?.profileDocumentId)
     });
 }

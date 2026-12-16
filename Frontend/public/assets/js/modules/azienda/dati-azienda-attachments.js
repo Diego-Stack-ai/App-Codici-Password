@@ -2,16 +2,16 @@
  * Rendering e apertura sicura degli allegati incorporati nell'anagrafica azienda.
  */
 
-import { auth, storage } from '../../firebase-config.js?v=1.2.304';
-import { getBytes, ref, onAuthStateChanged } from "/assets/js/vendor/firebase-runtime.js";
+import { auth } from '../../firebase-config.js?v=1.2.305';
+import { onAuthStateChanged } from "/assets/js/vendor/firebase-runtime.js";
 import { createElement, setChildren, clearElement } from '../../dom-utils.js';
 import { showToast } from '../../ui-core-v129.js';
 import { logError } from '../../utils.js';
 import { ensureVaultKeyMaterial } from '../core/security-manager.js';
-import { decryptAttachmentBytes, openDecryptedAttachment, openExternalUrl } from '../shared/attachment-security.js';
+import { readEmbedded, decryptAttachmentBytes, openDecryptedAttachment, openExternalUrl } from '../shared/attachment-security.js';
 
 let attachmentRender = 0;
-export function renderCompanyEmbeddedAttachments(attachments) {
+export function renderCompanyEmbeddedAttachments(attachments,companyId) {
     const generation = ++attachmentRender;
     const ownerUid = auth.currentUser?.uid;
     const container = document.getElementById('allegati-list');
@@ -25,7 +25,7 @@ export function renderCompanyEmbeddedAttachments(attachments) {
     setChildren(container, attachments.map(attachment => createElement('button', {
         type: 'button',
         onclick: () => openCompanyAttachment(attachment, () => generation === attachmentRender
-            && container.isConnected && Boolean(ownerUid) && auth.currentUser?.uid === ownerUid),
+            && container.isConnected && Boolean(ownerUid) && auth.currentUser?.uid === ownerUid, companyId),
         className: 'attachment-item group'
     }, [
         createElement('div', { className: 'attachment-info' }, [
@@ -36,7 +36,7 @@ export function renderCompanyEmbeddedAttachments(attachments) {
     ])));
 }
 
-async function openCompanyAttachment(attachment, isActive = () => true) {
+async function openCompanyAttachment(attachment, isActive = () => true, companyId) {
     const uid = auth.currentUser?.uid;
     let invalid = false, unsubscribe = () => {};
     const invalidate = () => { invalid = true; };
@@ -54,7 +54,7 @@ async function openCompanyAttachment(attachment, isActive = () => true) {
         if (!attachment.storagePath) throw new Error('Percorso allegato mancante.');
         const vaultKey = await ensureVaultKeyMaterial();
         if (!active()) return;
-        const bytes = await getBytes(ref(storage, attachment.storagePath), 32 * 1024 * 1024 + 1024);
+        const bytes = await readEmbedded(uid,'aziende',companyId,attachment);
         if (!active()) return;
         const clear = await decryptAttachmentBytes(bytes, attachment.encryption, vaultKey);
         if (!active()) return;

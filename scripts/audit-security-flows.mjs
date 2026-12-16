@@ -283,7 +283,13 @@ assert.match(attachmentSecurity, /additionalData: ATTACHMENT_AAD/, 'La cifratura
 assert.match(attachmentSecurity, /crypto\.getRandomValues\(new Uint8Array\(32\)\)/, 'La chiave casuale per-file degli allegati non è presente');
 assert.match(attachmentSecurity, /HKDF[\s\S]*?SHA-256/, 'La chiave per-file non è protetta con derivazione HKDF');
 assert.match(companyEmbeddedAttachments, /if \(!attachment\.storagePath\) throw new Error/, 'Gli allegati azienda cifrati non verificano il percorso Storage');
-assert.match(companyEmbeddedAttachments, /getBytes\(ref\(storage, attachment\.storagePath\), 32 \* 1024 \* 1024 \+ 1024\)/, 'L’apertura allegati azienda non applica il limite di lettura');
+const accountTransferClient = await read('Frontend/public/assets/js/modules/shared/account-attachment-transfer.js');
+const accountTransferServer = await read('functions/account-attachment-transfer.js');
+assert.match(companyEmbeddedAttachments, /await readEmbedded\(uid,'aziende',companyId,attachment\)/);
+assert.doesNotMatch(companyEmbeddedAttachments, /\bgetBytes\(/);
+assert.match(accountTransferClient, /function readEmbedded[\s\S]*return transfer\(uid,null,recordId,'embedded'/);
+assert.match(accountTransferClient, /part\.total>33554448\)throw Error\('size'\);\s*if\(!offset\)\{bytes=new Uint8Array\(part.total\)/, 'Il client deve limitare i byte prima di allocare il buffer');
+assert.match(accountTransferServer, /requireValid\(total<=33554448&&offset<total[\s\S]*?obj\.download\(\{start:offset,end,/, 'Il server deve limitare il file cifrato a 32 MiB più il tag GCM prima della lettura');
 assert.match(storageRules, /application\/octet-stream/, 'Storage non accetta il formato cifrato degli allegati');
 assert.doesNotMatch(qrCodeUtils, /\.innerHTML\s*=/, 'Il fallback QR usa ancora HTML dinamico');
 assert.doesNotMatch(privateAccountSave, /Final Transaction Payload[^\n]*finalData/, 'Il salvataggio privato registra il payload del Vault');

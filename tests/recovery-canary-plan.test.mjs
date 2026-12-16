@@ -20,7 +20,8 @@ const step = (value, name, job = 'deploy') => value.jobs[job].steps.find(item =>
 function workflowFixture(hasMfaResponse) {
     const value = load(read('.github/workflows/firebase-deploy.yml'));
     value.jobs.deploy.steps = value.jobs.deploy.steps.filter(item => item.name !== 'Recheck master and deploy Vault frame Firestore Rules only' &&
-        item.name !== 'Recheck master and deploy revokeAllSessions only' && item.name !== 'Recheck master and deploy purgeArchivedAccount only');
+        item.name !== 'Recheck master and deploy revokeAllSessions only' && item.name !== 'Recheck master and deploy purgeArchivedAccount only' &&
+        item.name !== 'Recheck master and deploy transferAccountAttachment only');
     value.on.workflow_dispatch.inputs.release_scope.options = hasMfaResponse
         ? ['hosting', 'recovery-prerequisites-disabled', 'mfa-recovery-response']
         : ['hosting', 'recovery-prerequisites-disabled'];
@@ -54,7 +55,7 @@ test('reviewed canary prerequisites cover every prior writer, exclude unrelated 
     assert.equal(new Set(plan.functions).size, 43);
     assert.equal(plan.selectors.length, 45);
     assert.deepEqual(plan.excludedFunctions, ['createMfaRecoveryCodes', 'initializeVaultEnvelope', 'manageBackupRestoreV2', 'readVaultEnvelopeHistory', 'recoverMfaWithCode',
-        'registerVaultAuth', 'replaceVaultEnvelope', 'resolveVaultAuthContest', 'restoreVaultEnvelope', 'revokeAllSessions']);
+        'registerVaultAuth', 'replaceVaultEnvelope', 'resolveVaultAuthContest', 'restoreVaultEnvelope', 'revokeAllSessions', 'transferAccountAttachment']);
     for (const forbidden of ['functions', 'hosting', 'firestore', 'firestore:indexes', ...plan.excludedFunctions.map(name => `functions:${name}`)]) assert.equal(plan.selectors.includes(forbidden), false);
     assert.equal(plan.executable, false); assert.equal(plan.cloudCalls, false);
     assert.equal(plan.releasePath.backendJobPrepared, true); assert.equal(plan.releasePath.executed, false);
@@ -186,7 +187,9 @@ test('the revokeAllSessions scope deploys exactly that callable and only on its 
         ['--only functions:revokeAllSessions', '--only functions'],
         ['--only functions:revokeAllSessions', '--only functions:revokeAllSessions,functions:recoverMfaWithCode'],
         ["if: inputs.release_scope == 'revoke-all-sessions'", 'if: always()'],
-        ['|revoke-all-sessions|purge-archived-account)', '|purge-archived-account)'],
+        ['|revoke-all-sessions|purge-archived-account|account-attachments)', '|purge-archived-account|account-attachments)'],
+        ['--only functions:transferAccountAttachment', '--only functions'],
+        ["if: inputs.release_scope == 'account-attachments'", 'if: always()'],
         ['--only functions:purgeArchivedAccount', '--only functions'],
         ["if: inputs.release_scope == 'purge-archived-account'", 'if: always()']
     ]) {

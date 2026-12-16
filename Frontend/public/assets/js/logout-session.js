@@ -1,7 +1,7 @@
 import {navigateDocument, beginFrameLogout} from './frame-navigation.js';
 import { clearVaultSession } from './modules/core/vault-session.js';
 import { purgeLocalVaultMaterial } from './local-vault-material.js';
-import { auth } from './firebase-config.js?v=1.2.304';
+import { auth } from './firebase-config.js?v=1.2.305';
 import './auth-session-fence.js';
 
 const requestingDocument = document;

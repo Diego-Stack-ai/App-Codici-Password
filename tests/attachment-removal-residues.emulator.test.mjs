@@ -57,18 +57,31 @@ async function deleteScadenza(userId, scadenzaId, sourceRef, active) {
 // sicurezza, concatenato allo stesso script.
 function saveDeadlineFixture() {
     const db = client().firestore(), storage = client().storage();
-    const factory = new Function('db', 'storage', 'addDoc', 'arrayUnion', 'collection', 'doc',
+    // Substitute the callable transport only. Observe the encrypted object in the emulator before rollback.
+    const uploads = [];
+    async function uploadEmbedded(uid, scope, id, file, encrypted) {
+        assert.equal(uid, OWNER);
+        assert.equal(scope, 'scadenze');
+        const path = 'users/' + uid + '/' + scope + '/' + id + '/fresh.bin';
+        const bytes = new Uint8Array(await encrypted.blob.arrayBuffer());
+        assert.equal(bytes.length, file.size + 16);
+        await uploadBytes(ref(storage, path), bytes, {contentType: 'application/octet-stream', customMetadata: {encrypted: 'v1'}});
+        assert.deepEqual(new Uint8Array(await getBytes(ref(storage, path))), bytes);
+        uploads.push(path);
+        return path;
+    }
+    const factory = new Function('runTransaction', 'uploadEmbedded', 'db', 'storage', 'addDoc', 'arrayUnion', 'collection', 'doc',
         'deleteObject', 'getDownloadURL', 'ref', 'setDoc', 'Timestamp', 'updateDoc', 'uploadBytes', 'writeBatch',
         'LOG', 'ensureVaultKeyMaterial', 'getDeadline', 'getUserProfile', 'deadlineRecipientFields', 'console',
-        `${configSource}\n${securitySource}\n${saveSource}\nreturn {saveDeadline};`);
-    const module = factory(db, storage, addDoc, arrayUnion, collection, doc, deleteObject, getDownloadURL, ref, setDoc,
+        `${configSource}\n${securitySource.replace(/^const uploadEmbedded = .*$/m, '')}\n${saveSource}\nreturn {saveDeadline};`);
+    const module = factory(runTransaction, uploadEmbedded, db, storage, addDoc, arrayUnion, collection, doc, deleteObject, getDownloadURL, ref, setDoc,
         Timestamp, updateDoc, uploadBytes, writeBatch, () => {}, async () => 'synthetic-vault-key',
         async (_uid, deadlineId) => {
             const snapshot = await getDoc(doc(db, 'users', OWNER, 'scadenze', deadlineId));
             return snapshot.exists() ? {id: snapshot.id, ...snapshot.data()} : null;
         },
         async () => ({documenti: []}), () => ({recipients: []}), {warn() {}});
-    return {db, storage, saveDeadline: module.saveDeadline};
+    return {db, storage, uploads, saveDeadline: module.saveDeadline};
 }
 
 before(async () => {
@@ -129,7 +142,7 @@ test('T-26 su emulatore: rimuovere la riga dall’array elimina l’oggetto', as
 });
 
 test('T-26 su emulatore: errore parziale compensa l’upload', async () => {
-    const {db, storage, saveDeadline} = saveDeadlineFixture();
+    const {db, storage, uploads, saveDeadline} = saveDeadlineFixture();
     // Scrittura destinata a fallire dopo l'upload: la Scadenza esiste, mentre il
     // profilo collegato manca e il batch non può aggiornarlo.
     const deadlineId = 'scadenza-assente';
@@ -140,7 +153,8 @@ test('T-26 su emulatore: errore parziale compensa l’upload', async () => {
     await assert.rejects(saveDeadline({user: {uid: OWNER}, editingDeadlineId: deadlineId,
         linkedSourceRef: {type: 'profileDocument', id: 'doc-1'}, mode: 'documenti',
         data: {name: 'Sintetica', dueDate: '2026-10-01'}, recipients: [],
-        selectedFiles: [file], existingAttachments: []}));
+        selectedFiles: [file], existingAttachments: []}), {code:'profile-missing-before-write'});
+    assert.equal(uploads.length, 1, 'l’upload deve essere avvenuto prima del rifiuto');
 
     assert.equal((await getDoc(doc(db, 'users', OWNER, 'scadenze', deadlineId))).data().name, 'Preesistente',
         'il documento preesistente non viene modificato dal batch fallito');

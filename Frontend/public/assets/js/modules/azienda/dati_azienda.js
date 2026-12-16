@@ -10,7 +10,7 @@ import { decryptRequiredValue } from '../core/crypto-utils.js';
  * - Entry Point: initDatiAzienda(user)
  */
 
-import { auth, db } from '../../firebase-config.js?v=1.2.304';
+import { auth, db } from '../../firebase-config.js?v=1.2.305';
 import { doc, updateDoc, runTransaction, deleteField } from "/assets/js/vendor/firebase-runtime.js";
 import { createElement, setChildren, clearElement } from '../../dom-utils.js';
 import { showToast, showConfirmModal } from '../../ui-core-v129.js';
@@ -211,7 +211,7 @@ async function loadData(uid, {afterWrite = false} = {}) {
             currentAziendaData = data;
             populateFields(currentAziendaData);
             handleLogoAndQR(currentAziendaData);
-            renderCompanyEmbeddedAttachments(currentAziendaData.allegati);
+            renderCompanyEmbeddedAttachments(currentAziendaData.allegati,companyId);
             initCompanyProfile(currentAziendaData, companyId, {buildVCard, openQRZoom, reload: () => {
                 if (initialization !== initializationVersion || currentAziendaId !== companyId || currentUid !== uid) return;
                 return loadData(uid, {afterWrite: true});
