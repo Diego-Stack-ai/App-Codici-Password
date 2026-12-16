@@ -7,7 +7,7 @@ import {confirmFrameAction} from '../core/vault-frame-client.js';
  * Init: initAttachmentModule(ctx)
  */
 
-import { db, storage } from '../../firebase-config.js?v=1.2.305';
+import { db, storage } from '../../firebase-config.js?v=1.2.306';
 import {decideAttachmentContent} from '../shared/attachment-content-policy.mjs';
 import { doc, collection, deleteDoc } from "/assets/js/vendor/firebase-runtime.js";
 import { ref, deleteObject } from "/assets/js/vendor/firebase-runtime.js";
@@ -39,6 +39,7 @@ let _currentAziendaId = null;
 let _currentId = null;
 let _account = null;
 let _readOnly = false;
+let removed = new Set(), visible = [];
 let _active = () => true, _version = 0, _confirm = showConfirmModal;
 let _previewUrls = [];
 
@@ -61,6 +62,8 @@ export function initAttachmentModule({ ownerUid, currentUid, currentAziendaId, c
     readOnly = false, isActive = () => true, signal, confirm: confirmAction = showConfirmModal }) {
     closeAttachmentSourcePicker();
     clearPreviewUrls();
+    removed = new Set();
+    visible = [];
     _confirm = confirmAction;
     const version = ++_version;
     _active = () => version === _version && !signal?.aborted && isActive();
@@ -199,9 +202,11 @@ export async function loadAttachments() {
     if (!container) return;
 
     try {
-        const attachments = await listCompanyAccountAttachments(
+        const rows = await listCompanyAccountAttachments(
             _ownerUid, _currentAziendaId, _currentId, _readOnly ? _currentUid : ''
         );
+        if (!active()) return;
+        const attachments = rows.filter(file => !removed.has(file.id));
         const hasAcceptedRecipients = Object.values(_account?.sharedWith || {})
             .some(item => item?.status === 'accepted' && item?.uid);
         if (!_readOnly && attachments.length && hasAcceptedRecipients) {
@@ -223,13 +228,15 @@ export async function loadAttachments() {
     }
 }
 
-function renderAttachments(list, active = _active) {
+function renderAttachments(rows, active = _active) {
     const container = document.getElementById('attachments-list');
     if (!container) return;
 
     clearPreviewUrls();
     clearElement(container);
 
+    const list = rows.filter(file => !removed.has(file.id));
+    visible = list;
     if (list.length === 0) {
         container.appendChild(createElement('p', {
             className: 'text-[10px] text-white/20 uppercase text-center py-4',
@@ -420,10 +427,17 @@ async function deleteAttachment(att) {
             const {removeEncrypted} = await import('../shared/account-attachment-transfer.js');
             if (!active()) return;
             const result = await removeEncrypted(owner,company,account,att,current);
-            if (result.cleanupPending && active()) {
+            if (!active()) return;
+            // La callable ha già rimosso la riga anche se la pulizia dei byte è in sospeso.
+            removed.add(att.id);
+            renderAttachments(visible, active);
+            if (result.cleanupPending) {
                 showToast('Allegato rimosso dalla scheda. Eliminazione del file da verificare.', 'warning');
-                return await loadAttachments();
+            } else {
+                showToast('Allegato eliminato', 'success');
             }
+            if (navigator.onLine) await loadAttachments();
+            return;
         } else {
             const storagePaths = att?.encryption?.chunked === true && Array.isArray(att?.chunks)
                 ? att.chunks.map(chunk => chunk.storagePath).filter(Boolean)
