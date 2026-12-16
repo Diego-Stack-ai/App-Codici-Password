@@ -1,4 +1,4 @@
-import { auth, functions } from '../../firebase-config.js?v=1.2.305';
+import { auth, functions } from '../../firebase-config.js?v=1.2.306';
 import {
     multiFactor,
     onAuthStateChanged,

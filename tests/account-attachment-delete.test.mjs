@@ -20,6 +20,7 @@ import {decideAttachmentContent} from '../Frontend/public/assets/js/modules/shar
 // spariscano davvero dall'emulatore Storage è provato separatamente da
 // `tests/account-attachment-delete.emulator.test.mjs`, sull'emulatore reale.
 const strip = text => text
+    .replace("import('../shared/account-attachment-transfer.js')", 'Promise.resolve({removeEncrypted: simulateRemoval})')
     .replace(/^import[\s\S]*?;\r?\n/gm, '')
     .replace(/^export /gm, '');
 const privateModule = strip(await readFile(
@@ -186,3 +187,40 @@ test('T-15: un allegato senza percorso Storage perde solo il metadato, senza ogg
         'nessun oggetto viene creato o rimosso per un allegato esterno');
     assert.equal(f.errors.length, 0);
 });
+
+for (const [kind, setup] of cases) {
+    for (const outcome of ['confirmed', 'cleanupPending', 'denied', 'offline']) {
+        test(`Allegato cifrato ${kind}: ${outcome}, risposta tardiva e altra riga intatta`, async () => {
+            const data = setup(), f = fixture(kind, data);
+            const file = {...data.documents[0].record, encryption: {version: 1}};
+            const load = kind === 'privato' ? f.context.loadPrivateAttachments : f.context.loadAttachments;
+            const key = kind === 'privato' ? 'listPrivateAccountAttachments' : 'listCompanyAccountAttachments';
+            const rows = [file, data.documents[1].record];
+            f.context[key] = async () => rows;
+            await load();
+            assert.equal(f.container.children.length, 2);
+            let finish;
+            f.context[key] = () => new Promise(resolve => { finish = resolve; });
+            const pending = load();
+            f.context[key] = async () => { throw Error('unavailable'); };
+            let calls = 0;
+            f.context.simulateRemoval = async (owner, company, account, selected) => {
+                calls++;
+                assert.equal(selected.id, file.id);
+                if (outcome === 'denied') throw Error('permission-denied');
+                if (outcome === 'offline') f.context.navigator.onLine = false;
+                return outcome === 'cleanupPending' ? {cleanupPending: true} : {ok: true};
+            };
+            await f.delete(file);
+            assert.equal(calls, 1);
+            const count = outcome === 'denied' ? 2 : 1;
+            assert.equal(f.container.children.length, count);
+            finish(rows);
+            await pending;
+            assert.equal(f.container.children.length, count);
+            assert.match(JSON.stringify(f.container.children), /Stays.pdf/);
+            if (count === 1) assert.doesNotMatch(JSON.stringify(f.container.children), /Gone.pdf/);
+            if (outcome === 'cleanupPending') assert.ok(f.toasts.some(([,type]) => type === 'warning'));
+        });
+    }
+}

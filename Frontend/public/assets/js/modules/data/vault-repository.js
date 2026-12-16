@@ -1,7 +1,7 @@
 import {
     getDocServerConfirmed, getDocsServerConfirmed, getDocSmart, getDocsSmart
 } from '/assets/js/offline-firestore.js';
-import {db} from '../../firebase-config.js?v=1.2.305';
+import {db} from '../../firebase-config.js?v=1.2.306';
 import {collection, doc, limit, orderBy, query, where} from '/assets/js/vendor/firebase-runtime.js';
 import {coalesceRead} from './request-coordinator.js';
 
@@ -121,19 +121,20 @@ export const getDeadlineNotification = (uid, notificationId) =>
 export const listDeadlineNotifications = uid => readRecords(`deadline-notifications:${uid}`,
     collection(db, 'users', uid, 'deadlineNotifications'));
 
+const listAccountFiles = (key, files, recipientUid) => {
+    if (recipientUid) return readRecords(key, query(files,
+        where('sharedReadyRecipientUids', 'array-contains', recipientUid)));
+    const ref = query(files, orderBy('createdAt', 'desc'));
+    return globalThis.navigator?.onLine ? readConfirmedRecords(ref) : readRecords(key, ref);
+};
+
 export const listCompanyAccountAttachments = (uid, companyId, accountId, recipientUid = '') =>
-    readRecords(`company-account-attachments:${uid}:${companyId}:${accountId}:${recipientUid}`, recipientUid
-        ? query(collection(db, 'users', uid, 'aziende', companyId, 'accounts', accountId, 'attachments'),
-            where('sharedReadyRecipientUids', 'array-contains', recipientUid))
-        : query(collection(db, 'users', uid, 'aziende', companyId, 'accounts', accountId, 'attachments'),
-            orderBy('createdAt', 'desc')));
+    listAccountFiles(`company-account-attachments:${uid}:${companyId}:${accountId}:${recipientUid}`,
+        collection(db, 'users', uid, 'aziende', companyId, 'accounts', accountId, 'attachments'), recipientUid);
 
 export const listPrivateAccountAttachments = (uid, accountId, recipientUid = '') =>
-    readRecords(`private-account-attachments:${uid}:${accountId}:${recipientUid}`, recipientUid
-        ? query(collection(db, 'users', uid, 'accounts', accountId, 'attachments'),
-            where('sharedReadyRecipientUids', 'array-contains', recipientUid))
-        : query(collection(db, 'users', uid, 'accounts', accountId, 'attachments'),
-            orderBy('createdAt', 'desc')));
+    listAccountFiles(`private-account-attachments:${uid}:${accountId}:${recipientUid}`,
+        collection(db, 'users', uid, 'accounts', accountId, 'attachments'), recipientUid);
 
 export const listProfileDocumentAttachments = uid =>
     readRecords(`profile-document-attachments:${uid}`,
@@ -145,11 +146,8 @@ export const listOwnedAccountInvitesConfirmed = (ownerId, accountId) => readConf
 ));
 
 export const getInvite = inviteId => getRecordByPath(`invites/${inviteId}`);
-// M7-R7C-4: quando l'Account è sospeso il get è negato dalle Rules; l'invito del
-// destinatario è l'unica fonte lecita per riconoscere lo stato senza aprire
-// contenuti. Online l'elenco è confermato dal server, così una copia in cache non
-// può nascondere una sospensione nota; offline resta la copia locale, e il limite
-// di un invito non aggiornato è dichiarato (il server non protegge offline).
+// M7-R7C-4: per gli Account sospesi le Rules negano il get. Usare solo l'invito del destinatario.
+// Online serve conferma server. Offline la copia locale potrebbe ignorare una sospensione.
 export const findSuspendedGuestInvite = async (ownerId, accountId, email, companyId = '') => {
     const offline = typeof navigator !== 'undefined' && navigator.onLine === false;
     const invites = offline ? await listAcceptedInvites(email) : await listAcceptedInvitesConfirmed(email);

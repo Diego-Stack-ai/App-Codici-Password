@@ -1,4 +1,4 @@
-import { db, storage } from '../../firebase-config.js?v=1.2.305';
+import { db, storage } from '../../firebase-config.js?v=1.2.306';
 import {
     addDoc,
     arrayUnion,

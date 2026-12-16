@@ -1,5 +1,9 @@
 # Incarico corrente
 
+## 16/12/2026 — Rilascio 1.2.306
+
+Diego chiede di pubblicare la correzione degli allegati eliminati negli Account privati e aziendali. Ramo dedicato, PR, controlli, merge su master e avvio del solo Hosting dopo validazione, con approvazione production di Diego. Nessuna modifica a Functions, Rules o dati reali. La 1.2.305 è stata verificata online sul commit 639ff77.
+
 ## 15/12/2026 — Validazione GitHub 1.2.305
 
 Diego autorizza Codex a caricare la correzione allegati sul ramo separato codex/allegati-1.2.305, aprire la Pull Request verso master e verificare la CI. Inclusa la proposta di rilascio manuale separato della sola funzione allegati. Nessun merge, deploy o intervento su Firebase in questo passaggio. La verifica del 403 in produzione resta aperta.

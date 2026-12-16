@@ -5,7 +5,7 @@ import {confirmFrameAction} from '../core/vault-frame-client.js';
  * Il contesto viene inizializzato una sola volta dalla pagina principale.
  */
 
-import { db, storage } from '../../firebase-config.js?v=1.2.305';
+import { db, storage } from '../../firebase-config.js?v=1.2.306';
 import {decideAttachmentContent} from '../shared/attachment-content-policy.mjs';
 import { doc, collection, deleteDoc } from "/assets/js/vendor/firebase-runtime.js";
 import { ref, deleteObject } from "/assets/js/vendor/firebase-runtime.js";
@@ -58,7 +58,7 @@ export function initPrivateAttachmentModule(context) {
     mounted?.destroy();
     let destroyed = false;
     const cleanups = new Set();
-    const mount = {ownerId: context.ownerId, currentUid: context.currentUid, accountId: context.accountId,
+    const mount = {removed: new Set(), visible: [], ownerId: context.ownerId, currentUid: context.currentUid, accountId: context.accountId,
         account: context.account, readOnly: Boolean(context.readOnly),
         confirm: context.confirm || showConfirmModal,
         active() {
@@ -233,9 +233,11 @@ export async function loadPrivateAttachments(mount = mounted) {
     if (!container) return;
 
     try {
-        const attachments = await listPrivateAccountAttachments(
+        const rows = await listPrivateAccountAttachments(
             ownerId, accountId, mount.readOnly ? mount.currentUid : ''
         );
+        if (!mount.active()) return;
+        const attachments = rows.filter(file => !mount.removed.has(file.id));
         const hasAcceptedRecipients = Object.values(mount.account?.sharedWith || {})
             .some(item => item?.status === 'accepted' && item?.uid);
         if (!mount.readOnly && attachments.length && hasAcceptedRecipients) {
@@ -255,12 +257,14 @@ export async function loadPrivateAttachments(mount = mounted) {
     }
 }
 
-function renderAttachments(list, mount) {
+function renderAttachments(rows, mount) {
     if (!mount.active()) return;
     const container = document.getElementById('attachments-list');
     if (!container) return;
     clearElement(container);
 
+    const list = rows.filter(file => !mount.removed.has(file.id));
+    mount.visible = list;
     if (list.length === 0) {
         container.appendChild(createElement('p', {
             className: 'text-[10px] text-white/20 uppercase text-center py-4',
@@ -451,10 +455,17 @@ async function deleteAttachment(attachment, mount = mounted) {
             const {removeEncrypted} = await import('../shared/account-attachment-transfer.js');
             if (!mount.active()) return;
             const result = await removeEncrypted(ownerId,null,accountId,attachment,current);
-            if (result.cleanupPending && mount.active()) {
+            if (!mount.active()) return;
+            // La callable ha già rimosso la riga anche se la pulizia dei byte è in sospeso.
+            mount.removed.add(attachment.id);
+            renderAttachments(mount.visible, mount);
+            if (result.cleanupPending) {
                 showToast('Allegato rimosso dalla scheda. Eliminazione del file da verificare.', 'warning');
-                return await loadPrivateAttachments(mount);
+            } else {
+                showToast('Allegato eliminato', 'success');
             }
+            if (navigator.onLine) await loadPrivateAttachments(mount);
+            return;
         } else {
             const storagePaths = attachment?.encryption?.chunked === true && Array.isArray(attachment?.chunks)
                 ? attachment.chunks.map(chunk => chunk.storagePath).filter(Boolean)

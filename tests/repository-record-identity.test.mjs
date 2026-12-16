@@ -26,8 +26,8 @@ function fixture(payload = {id: 'payload-alias', password: 'ciphertext'}, canoni
     });
     vm.runInContext(coordinatorSource.replace(/^export /gm, ''), context);
     vm.runInContext(repositorySource.replace(/^import[\s\S]*?;\r?$/gm, '').replace(/^export /gm, '') +
-        `\nglobalThis.repository = {${entryPoints.join(',')}};`, context);
-    return {repository: context.repository, reads, payload};
+        `\nglobalThis.repository = {${entryPoints.join(',')}, listPrivateAccountAttachments, listCompanyAccountAttachments};`, context);
+    return {repository: context.repository, reads, payload, context};
 }
 
 const invoke = (repository, name) => name === 'findPrivateAccountByLegacyId'
@@ -82,4 +82,23 @@ test('legacy lookup queries the original stored alias but returns the physical d
     assert.deepEqual(reads[0].reference.constraints, [
         {field: 'id', operator: '==', value: 'payload-alias'}, {limit: 1}
     ]);
+});
+
+test('Allegati proprietario: rientro online senza riga eliminata, offline conserva la lettura locale', async () => {
+    for (const company of [false, true]) {
+        const {repository, context, reads} = fixture();
+        const list = company ? repository.listCompanyAccountAttachments : repository.listPrivateAccountAttachments;
+        const args = company ? ['owner', 'company', 'account'] : ['owner', 'account'];
+        context.navigator = {onLine: true};
+        context.getDocsServerConfirmed = async () => ({docs: []});
+        assert.equal((await list(...args)).length, 0);
+        context.getDocsServerConfirmed = async () => { throw Error('unavailable'); };
+        await assert.rejects(list(...args), /unavailable/);
+        assert.equal(reads.length, 0);
+        context.navigator.onLine = false;
+        assert.equal((await list(...args)).length, 1);
+        context.navigator.onLine = true;
+        await list(...args, 'guest');
+        assert.equal(reads.at(-1).reference.constraints[0].field, 'sharedReadyRecipientUids');
+    }
 });
