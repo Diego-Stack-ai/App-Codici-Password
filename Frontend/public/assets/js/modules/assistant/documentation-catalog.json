@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "contentVersion": 16,
-  "reviewedAppVersion": "1.2.304",
+  "contentVersion": 17,
+  "reviewedAppVersion": "1.2.305",
   "fallbackLocale": "it",
   "pages": [
     {
@@ -1208,7 +1208,7 @@
       "guide.pages.dettaglio_account_privato.step-2": "Apri i dati bancari se presenti. I valori protetti mantengono i loro comandi dedicati.",
       "guide.pages.dettaglio_account_privato.step-3": "Consulta i Widget e i loro campi; i controlli disponibili dipendono dai permessi dell’elemento.",
       "guide.pages.dettaglio_account_privato.step-4": "Le note hanno il loro comando di modifica. Controlla l’esito del salvataggio prima di uscire.",
-      "guide.pages.dettaglio_account_privato.step-5": "Scegli Tessera/Carta, Camera, Galleria o Documento. Per le immagini distingui il ritaglio dall’originale; il limite per allegato è 32 MiB.",
+      "guide.pages.dettaglio_account_privato.step-5": "Scegli Tessera/Carta, Camera, Galleria o Documento. Per le immagini distingui il ritaglio dall’originale. Puoi caricare fino a 32 MiB per file e fino a 512 MiB per i video supportati.",
       "guide.pages.dettaglio_account_privato.step-6": "La sezione Condivisione del dettaglio è di consultazione; tipologia, destinatari e canali si gestiscono in Crea/Modifica Account.",
       "guide.pages.profilo_privato.title": "Profilo utente",
       "guide.pages.profilo_privato.purpose": "Organizza e aggiungi i dati di identità, contatti, indirizzi, documenti e tessera digitale.",
@@ -1234,7 +1234,7 @@
       "guide.pages.modifica_azienda.step-2": "Apri le sezioni fiscali e del referente quando necessarie; le scelte QR sono separate dal salvataggio del dato.",
       "guide.pages.modifica_azienda.step-3": "Organizza sede e altre sedi senza sostituire automaticamente i dati degli Account collegati.",
       "guide.pages.modifica_azienda.step-4": "Gestisci email e relativi collegamenti. Non comunicare password o codici nella Ricerca.",
-      "guide.pages.modifica_azienda.step-5": "Aggiungi allegati dai comandi disponibili e controlla limiti e conferma.",
+      "guide.pages.modifica_azienda.step-5": "Aggiungi gli allegati e salva la scheda. Se compare NUOVO, controlla che il salvataggio venga confermato.",
       "guide.pages.modifica_azienda.step-6": "Salva con il comando dell’app e verifica l’esito; le modifiche non si applicano premendo Avanti nella guida.",
       "guide.pages.account_azienda.title": "Account azienda",
       "guide.pages.account_azienda.purpose": "Cerca e filtra Account, Condivisi, Memorandum e Memo condivisi nel contesto dell’azienda scelta.",
@@ -1256,7 +1256,7 @@
       "guide.pages.dettaglio_account_azienda.step-2": "Consulta conti e carte se presenti, preservando la protezione dei singoli valori.",
       "guide.pages.dettaglio_account_azienda.step-3": "Apri Widget e dati collegati secondo i permessi dell’Account.",
       "guide.pages.dettaglio_account_azienda.step-4": "Gestisci le note dal loro comando e verifica l’esito della modifica.",
-      "guide.pages.dettaglio_account_azienda.step-5": "Aggiungi allegati con il selettore sorgente. Il cestino degli allegati richiede conferma; il limite per file è 32 MiB.",
+      "guide.pages.dettaglio_account_azienda.step-5": "Aggiungi allegati con il selettore sorgente. Il cestino degli allegati richiede conferma. Puoi caricare fino a 32 MiB per file e fino a 512 MiB per i video supportati.",
       "guide.pages.dettaglio_account_azienda.step-6": "Leggi i nomi dei destinatari; per modificarli torna al modulo Account.",
       "guide.pages.scadenze.title": "Scadenze",
       "guide.pages.scadenze.purpose": "Cerca le date da seguire e distingui scadenze proprie e ricevute.",
