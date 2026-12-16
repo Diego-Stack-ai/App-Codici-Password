@@ -33,7 +33,12 @@ const types = {timestamp: (seconds, nanoseconds) => new Timestamp(seconds, nanos
 const apiRoot = existsSync(resolve(root, 'Frontend/public/assets/js/modules/settings/full-recovery-service.js')) ? root : dependencyRoot;
 let api, rulesEnvironment;
 before(async () => {
-  const code = await build({stdin: {contents: `export * from './settings/complete-recovery-client.js'; export * from './settings/full-recovery-service.js'; export * from './settings/full-recovery-model.js'; export * from './settings/backup-export-model.js'; export * from './core/crypto-utils.js'; export * from './core/password-policy.js'; export * from './core/sharing-identity.js'; export * from './shared/attachment-security.js'; export * from './shared/chunked-attachment-security.js'; export * from './shared/contact-card-model.js';`, resolveDir: resolve(apiRoot, 'Frontend/public/assets/js/modules'), loader: 'js'}, bundle: true, format: 'esm', platform: 'browser', write: false});
+  const code = await build({stdin: {contents: `export * from './settings/complete-recovery-client.js'; export * from './settings/full-recovery-service.js'; export * from './settings/full-recovery-model.js'; export * from './settings/backup-export-model.js'; export * from './core/crypto-utils.js'; export * from './core/password-policy.js'; export * from './core/sharing-identity.js'; export * from './shared/attachment-security.js'; export * from './shared/chunked-attachment-security.js'; export * from './shared/contact-card-model.js';`, resolveDir: resolve(apiRoot, 'Frontend/public/assets/js/modules'), loader: 'js'}, bundle: true, format: 'esm', platform: 'browser', write: false,
+  plugins: [{name: 'local-firebase-runtime', setup(builder) {
+    builder.onResolve({filter: /^\/assets\/js\/vendor\/firebase-runtime\.js$/}, () => ({
+      path: resolve(apiRoot, 'Frontend/public/assets/js/vendor/firebase-runtime.js')
+    }));
+  }}]});
   api = await import(`data:text/javascript;base64,${Buffer.from(code.outputFiles[0].text).toString('base64')}`);
   rulesEnvironment = await initializeTestEnvironment({projectId, firestore: {rules: readFileSync(resolve(dependencyRoot, 'firestore.rules'), 'utf8')}, storage: {rules: readFileSync(resolve(dependencyRoot, 'storage.rules'), 'utf8')}});
 });

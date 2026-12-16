@@ -10,7 +10,12 @@ export * from './settings/complete-recovery-client.js';
 export * from './settings/full-recovery-service.js';
 export * from './core/crypto-utils.js';
 `, resolveDir: `${process.cwd()}/Frontend/public/assets/js/modules`, loader: 'js'},
-bundle: true, format: 'esm', platform: 'browser', write: false})
+bundle: true, format: 'esm', platform: 'browser', write: false,
+  plugins: [{name: 'local-firebase-runtime', setup(builder) {
+    builder.onResolve({filter: /^\/assets\/js\/vendor\/firebase-runtime\.js$/}, () => ({
+      path: process.cwd() + '/Frontend/public/assets/js/vendor/firebase-runtime.js'
+    }));
+  }}]})
   .then(result => import(`data:text/javascript;base64,${Buffer.from(result.outputFiles[0].text).toString('base64')}`));
 const uid = 'synthetic-recovery-client';
 const operationId = 'synthetic-operation';

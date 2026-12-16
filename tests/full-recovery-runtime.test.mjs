@@ -16,7 +16,12 @@ export * from './core/password-policy.js';
 export * from './core/sharing-identity.js';
 export * from './shared/attachment-security.js';
 export * from './shared/chunked-attachment-security.js';
-`, resolveDir: `${process.cwd()}/${root}`, loader: 'js'}, bundle: true, format: 'esm', platform: 'browser', write: false})
+`, resolveDir: `${process.cwd()}/${root}`, loader: 'js'}, bundle: true, format: 'esm', platform: 'browser', write: false,
+  plugins: [{name: 'local-firebase-runtime', setup(builder) {
+    builder.onResolve({filter: /^\/assets\/js\/vendor\/firebase-runtime\.js$/}, () => ({
+      path: process.cwd() + '/Frontend/public/assets/js/vendor/firebase-runtime.js'
+    }));
+  }}]})
   .then(result => import(`data:text/javascript;base64,${Buffer.from(result.outputFiles[0].text).toString('base64')}`));
 const uid = 'synthetic-recovery-owner';
 const marker = 'APP_CODICI_PASSWORD_VAULT_VERIFIER_V1';
