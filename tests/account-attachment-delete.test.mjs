@@ -275,3 +275,24 @@ for (const [kind, setup] of cases) {
         });
     }
 }
+
+for (const [kind, setup] of cases) {
+    test(kind + ' rientro durante lo sblocco conserva la sincronizzazione', async () => {
+        const f = fixture(kind, setup()), c = f.context;
+        const account = {sharedWith: {guest: {status:'accepted', uid:'guest'}}};
+        if (f.mount) f.mount.account = account;
+        else c.initAttachmentModule({ownerUid: OWNER, currentAziendaId:'company', currentId:'one', account});
+        let unlock, calls = 0;
+        c.ensureVaultKeyMaterial = () => new Promise(resolve => { unlock = resolve; });
+        c.syncPrivateAttachmentAccess = c.syncCompanyAttachmentAccess = async () => { calls++; return {}; };
+        const initial = (c.loadPrivateAttachments || c.loadAttachments)();
+        await new Promise(resolve => setImmediate(resolve));
+        c.window.dispatchEvent(new Event('pageshow'));
+        await new Promise(resolve => setImmediate(resolve));
+        unlock({});
+        await initial;
+        await new Promise(resolve => setImmediate(resolve));
+        assert.equal(calls, 1);
+        assert.match(textsOf(f.container).join(' '), /Stays.pdf/);
+    });
+}

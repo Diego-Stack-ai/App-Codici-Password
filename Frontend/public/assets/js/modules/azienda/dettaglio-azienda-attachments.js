@@ -196,9 +196,13 @@ export async function captureCardAttachment() {
 }
 
 // One listener per module, always resolve the current detail at resume time.
-let listVersion = 0;
+let listVersion = 0, sharingLoad;
 function refreshAttachmentList() {
     if (document.hidden || !navigator.onLine || !_version || _readOnly || !_active()) return;
+    if (sharingLoad?.owner === _active) {
+        sharingLoad.refresh = true;
+        return;
+    }
     void loadAttachments({refresh: true});
 }
 globalThis.window?.addEventListener?.('online', refreshAttachmentList);
@@ -213,6 +217,10 @@ export async function loadAttachments({refresh = false, afterDelete = false} = {
 
     const request = ++listVersion;
     const current = () => request === listVersion && active();
+    const hasAcceptedRecipients = Object.values(_account?.sharedWith || {})
+        .some(item => item?.status === 'accepted' && item?.uid);
+    // Coalesce resume events until the owner has finished sharing this list.
+    if (!refresh) sharingLoad = hasAcceptedRecipients ? {owner: active, request} : null;
     let listed = false;
     try {
         const rows = await listCompanyAccountAttachments(
@@ -222,8 +230,6 @@ export async function loadAttachments({refresh = false, afterDelete = false} = {
         listed = true;
         const attachments = rows.filter(file => !removed.has(file.id));
         if (refresh && attachments.length && JSON.stringify(attachments) === JSON.stringify(visible)) return;
-        const hasAcceptedRecipients = Object.values(_account?.sharedWith || {})
-            .some(item => item?.status === 'accepted' && item?.uid);
         if (!refresh && !_readOnly && attachments.length && hasAcceptedRecipients) {
             const vaultKeyMaterial = await ensureVaultKeyMaterial();
             if (!current()) return;
@@ -248,6 +254,12 @@ export async function loadAttachments({refresh = false, afterDelete = false} = {
             }));
         }
         logError("LoadAttachments", e);
+    } finally {
+        if (sharingLoad?.request === request) {
+            const queued = sharingLoad.refresh;
+            sharingLoad = null;
+            if (queued && current()) refreshAttachmentList();
+        }
     }
 }
 

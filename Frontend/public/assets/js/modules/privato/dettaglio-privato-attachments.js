@@ -232,9 +232,13 @@ async function processFileUpload(input, mount = mounted, {initialMode = 'free', 
 }
 
 // One listener per module, always resolve the current detail at resume time.
-let listVersion = 0;
+let listVersion = 0, sharingLoad;
 function refreshAttachmentList() {
     if (document.hidden || !navigator.onLine || !mounted || mounted.readOnly || !mounted.active()) return;
+    if (sharingLoad?.owner === mounted) {
+        sharingLoad.refresh = true;
+        return;
+    }
     void loadPrivateAttachments(mounted, {refresh: true});
 }
 globalThis.window?.addEventListener?.('online', refreshAttachmentList);
@@ -249,6 +253,10 @@ export async function loadPrivateAttachments(mount = mounted, {refresh = false, 
 
     const request = ++listVersion;
     const current = () => request === listVersion && mount.active();
+    const hasAcceptedRecipients = Object.values(mount.account?.sharedWith || {})
+        .some(item => item?.status === 'accepted' && item?.uid);
+    // Coalesce resume events until the owner has finished sharing this list.
+    if (!refresh) sharingLoad = hasAcceptedRecipients ? {owner: mount, request} : null;
     let listed = false;
     try {
         const rows = await listPrivateAccountAttachments(
@@ -258,8 +266,6 @@ export async function loadPrivateAttachments(mount = mounted, {refresh = false, 
         listed = true;
         const attachments = rows.filter(file => !mount.removed.has(file.id));
         if (refresh && attachments.length && JSON.stringify(attachments) === JSON.stringify(mount.visible)) return;
-        const hasAcceptedRecipients = Object.values(mount.account?.sharedWith || {})
-            .some(item => item?.status === 'accepted' && item?.uid);
         if (!refresh && !mount.readOnly && attachments.length && hasAcceptedRecipients) {
             const vaultKeyMaterial = await ensureVaultKeyMaterial();
             if (!current()) return;
@@ -286,6 +292,12 @@ export async function loadPrivateAttachments(mount = mounted, {refresh = false, 
             }));
         }
         attachmentStatus('Allegati · ' + failureStage('elenco', error));
+    } finally {
+        if (sharingLoad?.request === request) {
+            const queued = sharingLoad.refresh;
+            sharingLoad = null;
+            if (queued && current()) refreshAttachmentList();
+        }
     }
 }
 
