@@ -5,7 +5,7 @@ import {confirmFrameAction} from '../core/vault-frame-client.js';
  * Il contesto viene inizializzato una sola volta dalla pagina principale.
  */
 
-import { db, storage } from '../../firebase-config.js?v=1.2.306';
+import { db, storage } from '../../firebase-config.js?v=1.2.307';
 import {decideAttachmentContent} from '../shared/attachment-content-policy.mjs';
 import { doc, collection, deleteDoc } from "/assets/js/vendor/firebase-runtime.js";
 import { ref, deleteObject } from "/assets/js/vendor/firebase-runtime.js";
@@ -57,7 +57,7 @@ function attachmentStatus(message = '') {
 export function initPrivateAttachmentModule(context) {
     mounted?.destroy();
     let destroyed = false;
-    const cleanups = new Set();
+    const cleanups = new Set(), previews = new Set();
     const mount = {removed: new Set(), visible: [], ownerId: context.ownerId, currentUid: context.currentUid, accountId: context.accountId,
         account: context.account, readOnly: Boolean(context.readOnly),
         confirm: context.confirm || showConfirmModal,
@@ -72,6 +72,7 @@ export function initPrivateAttachmentModule(context) {
             context.signal?.removeEventListener('abort', mount.destroy);
             for (const cleanup of cleanups) cleanup();
             cleanups.clear();
+            mount.clearPreviews();
             if (mounted === mount) {
                 attachmentStatus();
                 if (document.body) document.body.style.overflow = '';
@@ -83,7 +84,11 @@ export function initPrivateAttachmentModule(context) {
             cleanups.add(cancel);
         },
         addCleanup(callback) {
-            cleanups.add(callback);
+            previews.add(callback);
+        },
+        clearPreviews() {
+            for (const release of previews) release();
+            previews.clear();
         }
     };
     mounted = mount;
@@ -226,33 +231,60 @@ async function processFileUpload(input, mount = mounted, {initialMode = 'free', 
     }
 }
 
-export async function loadPrivateAttachments(mount = mounted) {
+// One listener per module, always resolve the current detail at resume time.
+let listVersion = 0;
+function refreshAttachmentList() {
+    if (document.hidden || !navigator.onLine || !mounted || mounted.readOnly || !mounted.active()) return;
+    void loadPrivateAttachments(mounted, {refresh: true});
+}
+globalThis.window?.addEventListener?.('online', refreshAttachmentList);
+globalThis.window?.addEventListener?.('pageshow', refreshAttachmentList);
+globalThis.document?.addEventListener?.('visibilitychange', refreshAttachmentList);
+
+export async function loadPrivateAttachments(mount = mounted, {refresh = false, afterDelete = false} = {}) {
     if (!mount?.active()) return;
     const {ownerId, accountId} = mount;
     const container = document.getElementById('attachments-list');
     if (!container) return;
 
+    const request = ++listVersion;
+    const current = () => request === listVersion && mount.active();
+    let listed = false;
     try {
         const rows = await listPrivateAccountAttachments(
             ownerId, accountId, mount.readOnly ? mount.currentUid : ''
         );
-        if (!mount.active()) return;
+        if (!current()) return;
+        listed = true;
         const attachments = rows.filter(file => !mount.removed.has(file.id));
+        if (refresh && attachments.length && JSON.stringify(attachments) === JSON.stringify(mount.visible)) return;
         const hasAcceptedRecipients = Object.values(mount.account?.sharedWith || {})
             .some(item => item?.status === 'accepted' && item?.uid);
-        if (!mount.readOnly && attachments.length && hasAcceptedRecipients) {
+        if (!refresh && !mount.readOnly && attachments.length && hasAcceptedRecipients) {
             const vaultKeyMaterial = await ensureVaultKeyMaterial();
-            if (!mount.active()) return;
+            if (!current()) return;
             const outcome = await syncPrivateAttachmentAccess({
                 ownerUid: ownerId, accountId, account: mount.account, attachments, vaultKeyMaterial
             });
-            if (outcome.waiting && mount.active()) {
+            if (outcome.waiting && current()) {
                 showToast('Alcuni destinatari devono aggiornare l’app prima di ricevere gli allegati.', 'info');
             }
         }
-        if (mount.active()) renderAttachments(attachments, mount);
+        if (current()) {
+            const status = document.getElementById('attachment-operation-status');
+            if (status?.textContent?.startsWith('Allegati · ')) attachmentStatus();
+            renderAttachments(attachments, mount);
+        }
     } catch (error) {
-        if (!mount.active()) return;
+        if (!current()) return;
+        if (!listed && !afterDelete) {
+            mount.clearPreviews();
+            mount.visible = [];
+            clearElement(container);
+            container.appendChild(createElement('p', {
+                role: 'status', textContent: 'Elenco allegati non disponibile. Riapri la scheda per riprovare.'
+            }));
+        }
         attachmentStatus('Allegati · ' + failureStage('elenco', error));
     }
 }
@@ -261,6 +293,7 @@ function renderAttachments(rows, mount) {
     if (!mount.active()) return;
     const container = document.getElementById('attachments-list');
     if (!container) return;
+    mount.clearPreviews();
     clearElement(container);
 
     const list = rows.filter(file => !mount.removed.has(file.id));
@@ -340,7 +373,7 @@ async function loadVisibleImagePreview(attachment, preview, mount) {
             ? await decryptReceivedPrivateAttachment({ownerUid: mount.ownerId, accountId: mount.accountId,
                 attachment, recipientUid: mount.currentUid, vaultKeyMaterial: vaultKey, ciphertext: bytes})
             : await decryptAttachmentBytes(bytes, attachment.encryption, vaultKey);
-        if (!mount.active()) {clear?.fill?.(0); return;}
+        if (preview.isConnected === false || !mount.active()) {clear?.fill?.(0); return;}
         stage = 'visualizzazione';
         const objectUrl = URL.createObjectURL(new Blob([clear], {type: decision.mimeType}));
         clear?.fill?.(0);
@@ -464,7 +497,7 @@ async function deleteAttachment(attachment, mount = mounted) {
             } else {
                 showToast('Allegato eliminato', 'success');
             }
-            if (navigator.onLine) await loadPrivateAttachments(mount);
+            if (navigator.onLine) await loadPrivateAttachments(mount, {afterDelete: true});
             return;
         } else {
             const storagePaths = attachment?.encryption?.chunked === true && Array.isArray(attachment?.chunks)
