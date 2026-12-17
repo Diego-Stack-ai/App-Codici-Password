@@ -49,10 +49,11 @@ function fixture(kind, {objects = [], documents = [], confirm = true} = {}) {
         .filter(([path]) => path.startsWith(`${prefix}/`))
         .map(([, record]) => record);
     const context = vm.createContext(withStandaloneFrame({
+        window: new EventTarget(),
         decideAttachmentContent, db: {}, storage: {}, t: () => '', console: {warn() {}}, logError: (...args) => errors.push(args),
         closeAttachmentSourcePicker() {}, selectAttachmentSource: async () => null,
         navigator: {onLine: true}, setTimeout: () => 0, clearTimeout() {},
-        document: {body: {style: {}}, getElementById: id => (id === 'attachments-list' ? container : null)},
+        document: Object.assign(new EventTarget(), {body: {style: {}}, getElementById: id => (id === "attachments-list" ? container : null)}),
         doc: (_db, ...path) => path.join('/'), collection: (_db, ...path) => path.join('/'),
         ref: (_storage, path) => path,
         deleteObject: async path => {
@@ -223,4 +224,75 @@ for (const [kind, setup] of cases) {
             if (outcome === 'cleanupPending') assert.ok(f.toasts.some(([,type]) => type === 'warning'));
         });
     }
+}
+
+for (const [kind, setup] of cases) {
+    for (const event of ['visibilitychange','online','pageshow','error','late','offline','last']) {
+        test(kind + ' due dispositivi: ' + event, async () => {
+            const data = setup(), a = fixture(kind, data), b = fixture(kind, data);
+            if (event === 'last') a.stored.delete(data.documents[1].path);
+            const load = kind === 'privato' ? b.context.loadPrivateAttachments : b.context.loadAttachments;
+            const key = kind === 'privato' ? 'listPrivateAccountAttachments' : 'listCompanyAccountAttachments';
+            const {window,document,navigator} = b.context;
+            const cached = [...a.stored.values()];
+            b.context[key] = async () => navigator.onLine ? [...a.stored.values()] : cached;
+            await load();
+            const shown = () => textsOf(b.container).join(' ');
+            assert.match(shown(), /Gone.pdf/);
+            let finish, pending;
+            const read = b.context[key];
+            if (event === 'late') {
+                b.context[key] = () => new Promise(resolve => {finish = resolve;});
+                pending = load();
+                b.context[key] = read;
+            }
+            await a.delete(data.documents[0].record);
+            assert.equal(a.stored.size, event === 'last' ? 0 : 1);
+            assert.match(shown(), /Gone.pdf/);
+            if (event === 'error') {
+                b.context[key] = async () => {throw Error('unavailable');};
+                await load();
+                assert.match(shown(), /elenco.*non disponibile/i);
+                assert.doesNotMatch(shown(), /Gone.pdf/);
+                b.context[key] = read;
+            }
+            if (event === 'offline') {
+                navigator.onLine = false;
+                await load();
+                assert.match(shown(), /Gone.pdf/);
+                navigator.onLine = true;
+            }
+            if (event === 'late') {
+                await load();
+                finish(cached);
+                await pending;
+            } else if (event === 'visibilitychange') document.dispatchEvent(new Event(event));
+            else window.dispatchEvent(new Event(event === 'pageshow' ? event : 'online'));
+            await new Promise(resolve => setImmediate(resolve));
+            assert.doesNotMatch(shown(), /Gone.pdf/);
+            if (event === 'last') assert.equal(b.container.children[0].tag, 'p');
+            else assert.match(shown(), /Stays.pdf/);
+        });
+    }
+}
+
+for (const [kind, setup] of cases) {
+    test(kind + ' rientro durante lo sblocco conserva la sincronizzazione', async () => {
+        const f = fixture(kind, setup()), c = f.context;
+        const account = {sharedWith: {guest: {status:'accepted', uid:'guest'}}};
+        if (f.mount) f.mount.account = account;
+        else c.initAttachmentModule({ownerUid: OWNER, currentAziendaId:'company', currentId:'one', account});
+        let unlock, calls = 0;
+        c.ensureVaultKeyMaterial = () => new Promise(resolve => { unlock = resolve; });
+        c.syncPrivateAttachmentAccess = c.syncCompanyAttachmentAccess = async () => { calls++; return {}; };
+        const initial = (c.loadPrivateAttachments || c.loadAttachments)();
+        await new Promise(resolve => setImmediate(resolve));
+        c.window.dispatchEvent(new Event('pageshow'));
+        await new Promise(resolve => setImmediate(resolve));
+        unlock({});
+        await initial;
+        await new Promise(resolve => setImmediate(resolve));
+        assert.equal(calls, 1);
+        assert.match(textsOf(f.container).join(' '), /Stays.pdf/);
+    });
 }

@@ -1,5 +1,9 @@
 # Incarico corrente
 
+## 17/12/2026 — Rilascio 1.2.307
+
+Diego chiede la pubblicazione della correzione degli allegati al rientro e alla riconnessione per Account privati e aziendali. Ramo dedicato, PR, controlli, merge e avvio del solo Hosting con approvazione production di Diego. Nessuna modifica a Functions, Rules o dati reali.
+
 ## 16/12/2026 — Rilascio 1.2.306
 
 Diego chiede di pubblicare la correzione degli allegati eliminati negli Account privati e aziendali. Ramo dedicato, PR, controlli, merge su master e avvio del solo Hosting dopo validazione, con approvazione production di Diego. Nessuna modifica a Functions, Rules o dati reali. La 1.2.305 è stata verificata online sul commit 639ff77.

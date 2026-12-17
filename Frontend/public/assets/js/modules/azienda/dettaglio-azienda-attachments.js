@@ -7,7 +7,7 @@ import {confirmFrameAction} from '../core/vault-frame-client.js';
  * Init: initAttachmentModule(ctx)
  */
 
-import { db, storage } from '../../firebase-config.js?v=1.2.306';
+import { db, storage } from '../../firebase-config.js?v=1.2.307';
 import {decideAttachmentContent} from '../shared/attachment-content-policy.mjs';
 import { doc, collection, deleteDoc } from "/assets/js/vendor/firebase-runtime.js";
 import { ref, deleteObject } from "/assets/js/vendor/firebase-runtime.js";
@@ -195,36 +195,71 @@ export async function captureCardAttachment() {
     if (file && _active()) await handleFileUpload({files: [file], value: ''}, {skipImageEditor: true});
 }
 
-export async function loadAttachments() {
+// One listener per module, always resolve the current detail at resume time.
+let listVersion = 0, sharingLoad;
+function refreshAttachmentList() {
+    if (document.hidden || !navigator.onLine || !_version || _readOnly || !_active()) return;
+    if (sharingLoad?.owner === _active) {
+        sharingLoad.refresh = true;
+        return;
+    }
+    void loadAttachments({refresh: true});
+}
+globalThis.window?.addEventListener?.('online', refreshAttachmentList);
+globalThis.window?.addEventListener?.('pageshow', refreshAttachmentList);
+globalThis.document?.addEventListener?.('visibilitychange', refreshAttachmentList);
+
+export async function loadAttachments({refresh = false, afterDelete = false} = {}) {
     const active = _active;
     if (!active()) return;
     const container = document.getElementById('attachments-list');
     if (!container) return;
 
+    const request = ++listVersion;
+    const current = () => request === listVersion && active();
+    const hasAcceptedRecipients = Object.values(_account?.sharedWith || {})
+        .some(item => item?.status === 'accepted' && item?.uid);
+    // Coalesce resume events until the owner has finished sharing this list.
+    if (!refresh) sharingLoad = hasAcceptedRecipients ? {owner: active, request} : null;
+    let listed = false;
     try {
         const rows = await listCompanyAccountAttachments(
             _ownerUid, _currentAziendaId, _currentId, _readOnly ? _currentUid : ''
         );
-        if (!active()) return;
+        if (!current()) return;
+        listed = true;
         const attachments = rows.filter(file => !removed.has(file.id));
-        const hasAcceptedRecipients = Object.values(_account?.sharedWith || {})
-            .some(item => item?.status === 'accepted' && item?.uid);
-        if (!_readOnly && attachments.length && hasAcceptedRecipients) {
+        if (refresh && attachments.length && JSON.stringify(attachments) === JSON.stringify(visible)) return;
+        if (!refresh && !_readOnly && attachments.length && hasAcceptedRecipients) {
             const vaultKeyMaterial = await ensureVaultKeyMaterial();
-            if (!active()) return;
+            if (!current()) return;
             const outcome = await syncCompanyAttachmentAccess({
                 ownerUid: _ownerUid, companyId: _currentAziendaId, accountId: _currentId,
                 account: _account, attachments, vaultKeyMaterial
             });
-            if (outcome.waiting && active()) {
+            if (outcome.waiting && current()) {
                 showToast('Alcuni destinatari devono aggiornare l’app prima di ricevere gli allegati.', 'info');
             }
         }
-        if (!active()) return;
+        if (!current()) return;
         renderAttachments(attachments, active);
     } catch (e) {
-        if (!active()) return;
+        if (!current()) return;
+        if (!listed && !afterDelete) {
+            clearPreviewUrls();
+            visible = [];
+            clearElement(container);
+            container.appendChild(createElement('p', {
+                role: 'status', textContent: 'Elenco allegati non disponibile. Riapri la scheda per riprovare.'
+            }));
+        }
         logError("LoadAttachments", e);
+    } finally {
+        if (sharingLoad?.request === request) {
+            const queued = sharingLoad.refresh;
+            sharingLoad = null;
+            if (queued && current()) refreshAttachmentList();
+        }
     }
 }
 
@@ -326,7 +361,7 @@ async function loadVisibleImagePreview(attachment, preview, active = _active) {
                 accountId: _currentId, attachment, recipientUid: _currentUid,
                 vaultKeyMaterial: vaultKey, ciphertext: bytes})
             : await decryptAttachmentBytes(bytes, attachment.encryption, vaultKey);
-        if (!active()) {clear?.fill?.(0); return;}
+        if (preview.isConnected === false || !active()) {clear?.fill?.(0); return;}
         stage = 'visualizzazione';
         const objectUrl = URL.createObjectURL(new Blob([clear], {type: decision.mimeType}));
         clear?.fill?.(0);
@@ -436,7 +471,7 @@ async function deleteAttachment(att) {
             } else {
                 showToast('Allegato eliminato', 'success');
             }
-            if (navigator.onLine) await loadAttachments();
+            if (navigator.onLine) await loadAttachments({afterDelete: true});
             return;
         } else {
             const storagePaths = att?.encryption?.chunked === true && Array.isArray(att?.chunks)

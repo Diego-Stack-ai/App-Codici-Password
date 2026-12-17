@@ -1,4 +1,4 @@
-import { auth, db } from '../../firebase-config.js?v=1.2.306';
+import { auth, db } from '../../firebase-config.js?v=1.2.307';
 import { collection, getDocsFromServer, limit, query, doc, updateDoc } from '/assets/js/vendor/firebase-runtime.js';
 
 export async function setCompanyPinned(uid, companyId, isPinned) {
