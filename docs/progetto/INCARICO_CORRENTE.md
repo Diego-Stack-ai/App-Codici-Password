@@ -1,4 +1,8 @@
 # Incarico corrente
+## Firebase PROVA — collaudo temporaneo Security Key 1.2.307
+
+Diego autorizza GitHub Actions e anteprima di 24 ore solo su appcodici-vault-prova, canale chiavi307, pacchetto statico sintetico. Esclusi produzione, ramo master e dati reali.
+
 
 ## 17/12/2026 — Rilascio 1.2.307
 

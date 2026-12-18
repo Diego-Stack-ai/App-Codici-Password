@@ -1,0 +1,58 @@
+name: PROVA iPhone 307
+on:
+  push:
+    branches: [codex/prova-chiavi307]
+    paths: ['lab/chiavi307/**', '.github/workflows/chiavi307-prova.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency: prova-chiavi307
+jobs:
+  preview:
+    if: github.repository_id == '1127723557' && github.ref == 'refs/heads/codex/prova-chiavi307'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    environment: firebase-prova
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Verifica pacchetto sintetico
+        working-directory: lab/chiavi307
+        run: |
+          set -euo pipefail
+          test "$(find public -mindepth 1 -printf '%y %f\n' | LC_ALL=C sort)" = "$(printf 'f %s\n' LICENSE.txt index.html style.css test.js)"
+          sha256sum -c SHA256SUMS
+          echo '531ad0aa5ee0ecae637ba044734995c514da3202dce44a93cc8eac2c31ec9f2b  firebase.json' | sha256sum -c -
+      - name: Verifica identità PROVA
+        env:
+          PROVIDER: ${{ vars.PROVA_WIF_PROVIDER }}
+        run: |
+          [[ "$PROVIDER" =~ ^projects/[0-9]+/locations/global/workloadIdentityPools/[a-z0-9-]+/providers/[a-z0-9-]+$ ]] || { echo "::error::Configurare PROVA_WIF_PROVIDER in firebase-prova"; exit 1; }
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with:
+          node-version: '22'
+      - run: node scripts/check-dependency-risk.mjs
+      - run: npm ci --ignore-scripts
+      - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093
+        with:
+          project_id: appcodici-vault-prova
+          workload_identity_provider: ${{ vars.PROVA_WIF_PROVIDER }}
+          service_account: github-preview@appcodici-vault-prova.iam.gserviceaccount.com
+      - name: Pubblica e verifica i quattro file
+        working-directory: lab/chiavi307
+        run: |
+          set -euo pipefail
+          node ../../node_modules/firebase-tools/lib/bin/firebase.js hosting:channel:deploy chiavi307 \
+            --project appcodici-vault-prova --config firebase.json --expires 24h --no-authorized-domains --non-interactive --json > "$RUNNER_TEMP/preview.json"
+          url=$(jq -er 'select(.status=="success") | .result["appcodici-vault-prova"].url' "$RUNNER_TEMP/preview.json")
+          [[ "$url" =~ ^https://appcodici-vault-prova--chiavi307-[a-z0-9]+\.web\.app$ ]]
+          for file in public/*; do
+            path=${file#public/}
+            if [[ "$path" == index.html ]]; then path=""; fi
+            curl -fsS --retry 4 "$url/$path" | cmp "$file" -
+          done
+          echo "$url" | tee -a "$GITHUB_STEP_SUMMARY"
