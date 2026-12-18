@@ -1,0 +1,48 @@
+name: PROVA vault307 functions
+on:
+  push:
+    branches: [codex/prova-vault307]
+    paths: ['lab/vault307/**', '.github/workflows/vault307-functions.yml']
+permissions:
+  contents: read
+concurrency: prova-vault307-functions
+jobs:
+  verify:
+    if: github.repository_id == '1127723557' && github.repository_owner_id == '250982529' && github.ref == 'refs/heads/codex/prova-vault307'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with:
+          node-version: '22'
+      - working-directory: lab/vault307
+        run: |
+          sha256sum --check SHA256SUMS
+          npm ci --prefix backend --ignore-scripts --no-audit --no-fund
+          node verify.cjs
+  publish:
+    needs: verify
+    if: github.run_attempt == '2' && github.event_name == 'push'
+    environment: firebase-prova
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - working-directory: lab/vault307
+        run: sha256sum --check SHA256SUMS
+      - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093
+        with:
+          project_id: appcodici-vault-prova
+          workload_identity_provider: projects/210443541281/locations/global/workloadIdentityPools/vault307-actions/providers/github
+          service_account: vault307-deploy@appcodici-vault-prova.iam.gserviceaccount.com
+      - name: Crea solo le funzioni mancanti sul progetto isolato
+        working-directory: lab/vault307
+        run: bash publish.sh

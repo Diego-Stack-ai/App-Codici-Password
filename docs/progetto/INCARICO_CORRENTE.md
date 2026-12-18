@@ -1,4 +1,8 @@
 # Incarico corrente
+## Firebase PROVA — 25 funzioni della cassaforte 1.2.307
+
+Diego ha chiesto il collegamento GitHub Actions per le 25 funzioni nel solo progetto appcodici-vault-prova. Ramo dedicato codex/prova-vault307. Prima esecuzione limitata alla validazione. Autorizzazione Google separata e temporanea, nessuna autoapprovazione. Esclusi produzione, master, funzioni preesistenti, Hosting e modifiche alle regole.
+
 ## Firebase PROVA — collaudo temporaneo Security Key 1.2.307
 
 Diego autorizza GitHub Actions e anteprima di 24 ore solo su appcodici-vault-prova, canale chiavi307, pacchetto statico sintetico. Esclusi produzione, ramo master e dati reali.
