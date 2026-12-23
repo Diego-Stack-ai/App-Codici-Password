@@ -205,6 +205,16 @@ export async function editImageBeforeUpload(file, {initialMode = 'free'} = {}) {
     let working = scaledCanvas(source), selection, dragging = null, mode = 'free';
     return new Promise((resolve, reject) => {
         const overlay = document.createElement('div'); overlay.className = 'image-editor-overlay';
+        const suppressMenu = event => event.preventDefault();
+        overlay.addEventListener('selectstart', suppressMenu);
+        overlay.addEventListener('contextmenu', suppressMenu);
+        overlay.addEventListener('pointerdown', () => {
+            const range = window.getSelection();
+            if (range && !range.isCollapsed &&
+                (overlay.contains(range.anchorNode) || overlay.contains(range.focusNode))) {
+                range.removeAllRanges();
+            }
+        }, true);
         const dialog = document.createElement('section'); dialog.className = 'image-editor-dialog'; dialog.setAttribute('role', 'dialog'); dialog.setAttribute('aria-modal', 'true');
         const title = document.createElement('h2'); title.textContent = 'Prepara immagine';
         const help = document.createElement('p'); help.className = 'image-editor-help';
@@ -254,6 +264,7 @@ export async function editImageBeforeUpload(file, {initialMode = 'free'} = {}) {
         preview.addEventListener('pointerdown', event => {const at = eventPoint(event), radius = Math.max(30, preview.width / 18); const index = selection.findIndex(point => Math.hypot(point.x - at.x, point.y - at.y) <= radius); if (index < 0) return; event.preventDefault(); dragging = index; preview.setPointerCapture(event.pointerId); showMagnifier(selection[index], event);});
         preview.addEventListener('pointermove', event => {if (dragging === null) return; event.preventDefault(); selection[dragging] = eventPoint(event); paint(); showMagnifier(selection[dragging], event);});
         const stop = () => {dragging = null; magnifier.classList.remove('image-editor-magnifier-visible');}; preview.addEventListener('pointerup', stop); preview.addEventListener('pointercancel', stop);
+        preview.addEventListener('lostpointercapture', stop);
         function rotate() {const canvas = document.createElement('canvas'); canvas.width = working.height; canvas.height = working.width; const context = canvas.getContext('2d'); context.translate(canvas.width, 0); context.rotate(Math.PI / 2); context.drawImage(working, 0, 0); working = canvas; resetSelection(); paint();}
         async function saveImage() {try {save.disabled = true; close(await canvasFile(perspectiveCanvas(working, selection, mode), file));} catch (error) {save.disabled = false; warning.textContent = 'Impossibile elaborare questa selezione. Controlla i quattro angoli.'; if (error.message !== 'INVALID_SELECTION') {overlay.remove(); document.body.classList.remove('image-editor-open'); reject(error);}}}
         modes.append(freeMode, cardMode); controls.append(button('Annulla', () => close(null)), keepOriginal, button('Ruota 90°', rotate), save);

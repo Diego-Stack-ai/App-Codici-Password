@@ -1,5 +1,10 @@
 # Incarico corrente
 
+## 1.2.308 — Ritaglio foto
+
+Diego autorizza la preparazione e i controlli locali sulla base 1.2.307 (64bd71c). Solo editor di ritaglio condiviso e aggiornamento di versione. Sono esclusi pubblicazione, modifiche ai servizi e integrazioni di laboratorio.
+
+
 ## 17/12/2026 — Rilascio 1.2.307
 
 Diego chiede la pubblicazione della correzione degli allegati al rientro e alla riconnessione per Account privati e aziendali. Ramo dedicato, PR, controlli, merge e avvio del solo Hosting con approvazione production di Diego. Nessuna modifica a Functions, Rules o dati reali.
