@@ -1,4 +1,4 @@
-import {auth} from '../../firebase-config.js?v=1.2.309';
+import {auth} from '../../firebase-config.js?v=1.2.310';
 import {onAuthStateChanged} from '/assets/js/vendor/firebase-runtime.js';
 import {createElement, clearElement} from '../../dom-utils.js';
 import {t} from '../../translations.js';
