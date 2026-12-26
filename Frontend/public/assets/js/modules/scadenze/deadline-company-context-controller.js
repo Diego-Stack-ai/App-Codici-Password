@@ -1,4 +1,4 @@
-import { db } from '../../firebase-config.js?v=1.2.309';
+import { db } from '../../firebase-config.js?v=1.2.310';
 import { clearElement } from '../../dom-utils.js';
 import { doc, serverTimestamp, updateDoc } from '/assets/js/vendor/firebase-runtime.js';
 import { listCompanies } from '../data/vault-repository.js';

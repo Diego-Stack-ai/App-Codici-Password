@@ -445,6 +445,7 @@ function widgetCard(widget, context, refresh, catalogState = {}) {
         }
         let sent = false;
         let applied = false;
+        let failure;
         try {
             if (confirmation.choice === 'account' && genericWidget && !widget.profileId && profileUses === 1 &&
                 !preservedLegacyProfile && !(catalogState.profiles || []).some(profile =>
@@ -463,6 +464,7 @@ function widgetCard(widget, context, refresh, catalogState = {}) {
             applied = true;
         } catch (error) {
             if (!context.active() || disposed) return;
+            failure = error;
             if (!sent) {
                 showToast(error.message === 'FRAME_CONFIRMATION_REQUIRED'
                     ? 'Conferma non completata. Nessuna cancellazione inviata.'
@@ -471,7 +473,7 @@ function widgetCard(widget, context, refresh, catalogState = {}) {
             }
         }
         if (!context.active() || disposed) return;
-        await catalogState.reconcile(widget, profile, fromList, applied);
+        await catalogState.reconcile(widget, profile, fromList, applied, failure);
     }
     const card = createElement('article', {className: 'account-widget-block'}, [
         createElement('div', {className: 'shared-account-card-heading account-widget-heading'}, [
@@ -708,9 +710,25 @@ export async function initAccountEmbeddedWidgets(context) {
         updateTemplateMenu();
     }
     // A missing acknowledgement only permits a new read, never another delete.
-    async function reconcile(target, profile, fromList, applied) {
+    async function reconcile(target, profile, fromList, applied, failure) {
         const original = cards.get(target.id);
-        const current = () => context.active() && original && cards.get(target.id) === original;
+        if (!original || !context.active()) return;
+        const missing = failure?.result?.status === 'missing';
+        const version = ++readVersion;
+        const current = () => context.active() && version === readVersion;
+        const detach = () => {
+            original.card.destroy();
+            original.card.remove();
+            cards.delete(target.id);
+            insertedWidgets = insertedWidgets.filter(item => item.id !== target.id);
+        };
+        // A committed transaction is authoritative even when the next read stalls.
+        // Missing confirms only the widget's absence, never removal of its model.
+        if (applied || missing) {
+            detach();
+            updateCatalog(insertedWidgets, catalog.widgets.filter(item => item.id !== target.id),
+                catalog.profiles.filter(item => !applied || !profile || item.id !== profile.id));
+        }
         let snapshot;
         for (let attempt = 0; attempt < 2 && current(); attempt++) {
             try {
@@ -725,10 +743,27 @@ export async function initAccountEmbeddedWidgets(context) {
         }
         if (!current()) return;
         if (snapshot?.widgets.some(item => item.id === target.id)) {
-            showToast('Il widget risulta ancora presente. Riapri la scheda per verificarlo.', 'warning');
+            if (applied || missing) {
+                showToast('Elenco cambiato durante la verifica. Riapri la scheda.', 'warning');
+                return;
+            }
+            // Never display raw server errors or repeat a destructive request.
+            let reason;
+            if (failure?.result?.status === 'conflict') {
+                reason = 'La versione del widget è cambiata. Riapri la scheda.';
+            } else {
+                switch (failure?.code) {
+                    case 'functions/permission-denied': reason = 'Rimozione non autorizzata.'; break;
+                    case 'functions/unauthenticated': reason = 'Accesso da verificare. Accedi di nuovo.'; break;
+                    case 'functions/invalid-argument': reason = 'Richiesta non valida. Riapri la scheda.'; break;
+                    case 'functions/failed-precondition': reason = 'Requisiti per la rimozione non soddisfatti. Verifica il modello.'; break;
+                    default: reason = 'Esito incerto. Riapri la scheda senza ripetere la cancellazione.';
+                }
+            }
+            showToast('Il widget risulta ancora presente. ' + reason, 'warning');
             return;
         }
-        if (!snapshot && !applied) {
+        if (!snapshot && !applied && !missing) {
             const retry = createElement('button', {type: 'button', className: 'btn-modal btn-secondary',
                 textContent: 'Rimozione da verificare · Aggiorna', onclick: async () => {
                     if (!current() || retry.disabled) return;
@@ -741,14 +776,15 @@ export async function initAccountEmbeddedWidgets(context) {
             showToast('Esito incerto. Usa Aggiorna senza ripetere la cancellazione.', 'warning');
             return;
         }
-        // Keep the other cards mounted, including any unsaved field values.
-        original.card.destroy();
-        original.card.remove();
-        cards.delete(target.id);
-        const widgets = snapshot?.widgets ?? catalog.widgets.filter(item => item.id !== target.id);
-        const profiles = snapshot?.profiles ?? catalog.profiles.filter(item => item.id !== profile?.id);
-        updateCatalog(insertedWidgets.filter(item => item.id !== target.id), widgets, profiles);
-        if (profile && profiles.some(item => item.id === profile.id)) {
+        // A lost response can be reconciled by reading, never by deleting again.
+        if (!applied && !missing) detach();
+        if (snapshot) updateCatalog(insertedWidgets, snapshot.widgets, snapshot.profiles);
+        const retained = profile && snapshot?.profiles.some(item => item.id === profile.id);
+        if (missing) {
+            const detail = !snapshot ? 'Riapri la scheda per verificare la lista.'
+                : retained ? 'Modello ancora presente nella lista.' : 'Lista aggiornata.';
+            showToast('Widget già assente dall’account. ' + detail, 'warning');
+        } else if (retained) {
             showToast('Widget assente dall’account. Modello ancora presente nella lista.', 'warning');
         } else if (!snapshot) {
             showToast('Rimozione confermata. Riapri la scheda per aggiornare la lista.', 'warning');
@@ -793,7 +829,18 @@ export async function initAccountEmbeddedWidgets(context) {
             attachTemplate.onclick = addSelectedTemplate;
         }
     };
-    try { await refresh(false); } catch (error) { lifecycle.destroy(); throw error; }
+    try {
+        // Cached non-empty collections can include widgets deleted on another device.
+        if (navigator.onLine) {
+            try {
+                await refresh(true);
+            } catch (error) {
+                if (context.active() && (error?.code === 'unavailable' || !navigator.onLine)) {
+                    await refresh(false);
+                } else throw error;
+            }
+        } else await refresh(false);
+    } catch (error) { lifecycle.destroy(); throw error; }
     return {
         destroy: lifecycle.destroy,
         openNewWidget,

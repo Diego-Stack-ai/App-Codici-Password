@@ -75,7 +75,7 @@ test('aborted shared read cannot render into a newer account mount',async()=>{
  gate.resolve([{kind:'shared-reference',context:'private',accountId:'one',sharedDataId:'private'}]);await pending;assert.equal(f.roots['shared-credentials-list'].children.length,0);assert.equal(f.listeners.size,1);next.destroy();
 });
 test('embedded decrypt completed after abort cannot mount cards or reveal values',async()=>{
- const f=fixture(2);const gate=deferred();f.sandbox.listAccountWidgets=async()=>[{id:'one',kind:'embedded',context:'private',accountId:'one',fields:[{label:'PIN',encrypted:true,valueEnc:'cipher'}]}];f.sandbox.decrypt=()=>gate.promise;
+ const f=fixture(2);const gate=deferred();f.sandbox.listAccountWidgetsConfirmed=async()=>[{id:'one',kind:'embedded',context:'private',accountId:'one',fields:[{label:'PIN',encrypted:true,valueEnc:'cipher'}]}];f.sandbox.decrypt=()=>gate.promise;
  const a=new AbortController();const pending=f.sandbox.initAccountEmbeddedWidgets({...f.scope,signal:a.signal});await new Promise(r=>setImmediate(r));a.abort();gate.resolve('late-secret');const controller=await pending;
  assert.equal(f.roots['account-widgets-list'].children.length,0);await assert.rejects(controller.savePendingChanges(),/DISPOSED/);assert.equal(f.writes.length,0);
 });
@@ -158,7 +158,19 @@ for (const company of [false, true]) {
 const deletionClient = (await readFile(new URL(base+'../data/account-widget-client.js',import.meta.url),'utf8'))
     .replace(/^import[\s\S]*?;\r?\n/gm,'').replace(/export /g,'');
 for (const context of ['private','company']) {
-    for (const mode of ['ok','lost','retry','refresh','cancel','account','conflict']) {
+    test('online ignores obsolete cached widget and profile / '+context, async()=>{
+        const f=fixture(2),s=f.sandbox;
+        const scope={...f.scope,context,...(context==='company'?{companyId:'demo'}:{})};
+        const stale={id:'old',title:'Deleted',kind:'embedded',accountId:'one',context,companyId:scope.companyId,fields:[]};
+        s.listAccountWidgets=async()=>[stale];
+        s.listAccountWidgetProfiles=async()=>[{...stale,category:'account'}];
+        const menu=f.roots['account-widget-template-select']=s.createElement('select');
+        f.roots['btn-attach-account-widget']=s.createElement('button');
+        await s.initAccountEmbeddedWidgets(scope);
+        assert.equal(f.roots['account-widgets-list'].querySelectorAll('strong').length,0);
+        assert.equal(menu.disabled,true);
+    });
+    for (const mode of ['missing','delayed','ok','lost','retry','refresh','cancel','account','conflict','denied','precondition','network','invalid']) {
         test('widget deletion '+context+' / '+mode, async () => {
             const f=fixture(2), s=f.sandbox;
             const scope={...f.scope,context,...(context==='company'?{companyId:'demo'}:{})};
@@ -168,17 +180,23 @@ for (const context of ['private','company']) {
             let profiles=widgets.map(w=>({id:w.profileId,title:w.title,category:'account',revision:1,fields:[]}));
             let confirmations=0, unavailable=['refresh','retry'].includes(mode);
             const calls=[];
+            const gate=deferred();
+            const menu=f.roots['account-widget-template-select']=s.createElement('select');
+            f.roots['btn-attach-account-widget']=s.createElement('button');
             Object.assign(s,{
                 functions:{}, widgetTemplateSignature:w=>w.title,
                 listAccountWidgets:async()=>widgets, listAccountWidgetProfiles:async()=>profiles,
                 listAccountWidgetProfilesConfirmed:async()=>profiles,
-                listAccountWidgetsConfirmed:async()=>{if(unavailable)throw Error('READ');return widgets},
+                listAccountWidgetsConfirmed:async()=>{if(calls.length && unavailable)throw Error('READ');if(calls.length && mode==='delayed')await gate.promise;return widgets},
                 createEmbeddedWidgetIdentifiers:widgetId=>({widgetId,operationId:'op'}),
                 confirmFrameAction:async()=>{confirmations++;if(mode==='cancel')throw Error('cancel')},
                 httpsCallable:(_,name)=>async cmd=>{
                     calls.push({name,cmd});
                     if(mode==='conflict')return {data:{status:'conflict'}};
+                    const codes={denied:'permission-denied',precondition:'failed-precondition',network:'unavailable',invalid:'invalid-argument'};
+                    if(codes[mode])throw Object.assign(Error('PRIVATE_DETAIL'),{code:'functions/'+codes[mode]});
                     widgets=widgets.filter(w=>w.id!==cmd.widgetId);
+                    if(mode==='missing')return {data:{status:'missing'}};
                     profiles=profiles.filter(p=>p.id!==cmd.profileId);
                     if(['lost','retry'].includes(mode))throw Error('NETWORK');
                     return {data:{status:'applied'}};
@@ -193,6 +211,12 @@ for (const context of ['private','company']) {
             assert.equal(f.dialogs.length,1);
             f.dialogs[0].querySelector('input').value='a';
             f.button(mode==='account'?'Solo dall’account':'Account e lista').click();
+            if(mode==='delayed'){
+                await new Promise(resolve=>setImmediate(resolve));
+                assert.equal(cards().includes('a'),false);
+                assert.equal(menu.children.length,2);
+                gate.resolve();
+            }
             await pending;
             assert.equal(confirmations,1);
             if(mode==='retry'){
@@ -206,12 +230,17 @@ for (const context of ['private','company']) {
                 assert.equal(calls[0].cmd.action,mode==='account'?'delete':'deleteWithProfile');
                 assert.equal(calls[0].cmd.companyId,scope.companyId);
             }
-            const retained=['cancel','conflict'].includes(mode);
+            const retained=['cancel','conflict','denied','precondition','network','invalid'].includes(mode);
             assert.equal(cards().includes('a'),retained);
             assert.ok(cards().includes('b'));
             assert.ok(profiles.some(p=>p.id==='pb'));
-            assert.equal(profiles.some(p=>p.id==='pa'),retained||mode==='account');
-            assert.equal(f.toasts.at(-1)[1],retained||mode==='refresh'?'warning':'success');
+            assert.equal(profiles.some(p=>p.id==='pa'),retained||mode==='account'||mode==='missing');
+            assert.equal(menu.children.length,profiles.length+1);
+            if(mode==='missing') assert.match(f.toasts.at(-1)[0],/già assente/i);
+            const expected={conflict:/versione/i,denied:/autorizzat/i,precondition:/requisiti/i,network:/esito incerto/i,invalid:/richiesta non valida/i};
+            if(expected[mode]) assert.match(f.toasts.at(-1)[0],expected[mode]);
+            assert.ok(!JSON.stringify(f.toasts).includes('PRIVATE_DETAIL'));
+            assert.equal(f.toasts.at(-1)[1],retained||mode==='refresh'||mode==='missing'?'warning':'success');
         });
     }
 }

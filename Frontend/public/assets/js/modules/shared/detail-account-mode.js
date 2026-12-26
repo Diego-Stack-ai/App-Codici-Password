@@ -1,4 +1,4 @@
-import { auth } from '../../firebase-config.js?v=1.2.309';
+import { auth } from '../../firebase-config.js?v=1.2.310';
 import { listContacts } from '../data/vault-repository.js';
 
 const normalizeEmail = email => String(email || '').trim().toLowerCase();
