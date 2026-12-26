@@ -168,8 +168,9 @@ exports.manageAccountWidget = onCall(
         return store.runTransaction(async transaction => {
             await assertTransactionGlobalPurgeUnlocked(transaction, store, request.auth.uid);
             const widgetsRef = store.collection(`users/${request.auth.uid}/accountWidgets`);
-            const profileRef = command.data?.profileId
-                ? store.doc(`users/${request.auth.uid}/accountWidgetProfiles/${command.data.profileId}`) : null;
+            const profileId = command.removeProfile?.id || command.data?.profileId;
+            const profileRef = profileId
+                ? store.doc(`users/${request.auth.uid}/accountWidgetProfiles/${profileId}`) : null;
             const [accountSnapshot, widgetSnapshot, operationSnapshot, legacySnapshot, widgetsSnapshot, profileSnapshot] = await Promise.all([
                 transaction.get(accountRef), transaction.get(widgetRef), transaction.get(operationRef), transaction.get(legacyRef),
                 transaction.get(widgetsRef), profileRef ? transaction.get(profileRef) : Promise.resolve(null)
@@ -211,6 +212,19 @@ exports.manageAccountWidget = onCall(
                 throw new HttpsError("failed-precondition", "Il conto bancario collegato al Widget non è disponibile.");
             }
             const now = FieldValue.serverTimestamp();
+            if (command.removeProfile) {
+                const widget = widgetSnapshot.data();
+                const profile = profileSnapshot.data();
+                if (widget.profileId !== profileId || widget.bankId || widget.profileCategory === 'bank' ||
+                    !profileSnapshot.exists || profile?.category !== 'account' ||
+                    profile.revision !== command.removeProfile.revision) {
+                    throw new HttpsError('failed-precondition', 'Modello assente o modificato. Aggiorna la scheda.');
+                }
+                if (widgetsSnapshot.docs.some(item => item.id !== command.widgetId && item.data()?.profileId === profileId)) {
+                    throw new HttpsError('failed-precondition', 'Modello in uso. Scegli Solo dall’account.');
+                }
+                transaction.delete(profileRef);
+            }
             if (command.action === "delete") transaction.delete(widgetRef);
             else transaction.set(widgetRef, {
                 ...widgetData,
@@ -227,6 +241,7 @@ exports.manageAccountWidget = onCall(
             transaction.set(store.collection("users").doc(request.auth.uid)
                 .collection("auditEvents").doc(command.operationId), {
                 action: `account-widget-${command.action}`,
+                ...(command.removeProfile ? {removedProfileId: profileId} : {}),
                 widgetId: command.widgetId,
                 operationId: command.operationId,
                 revision: decision.revision,

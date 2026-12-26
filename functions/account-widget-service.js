@@ -63,7 +63,9 @@ function widgetData(input = {}) {
 
 function validateAccountWidgetCommand(input = {}) {
   if (!input || Object.getPrototypeOf(input) !== Object.prototype) throw new Error("ACCOUNT_WIDGET_COMMAND_INVALID");
-  const action = String(input.action || "");
+  // A distinct wire action makes older servers reject a combined deletion.
+  const combined = input.action === "deleteWithProfile";
+  const action = combined ? "delete" : String(input.action || "");
   if (!ACTIONS.has(action)) throw new Error("ACCOUNT_WIDGET_ACTION_INVALID");
   const command = {
     action,
@@ -77,6 +79,16 @@ function validateAccountWidgetCommand(input = {}) {
       throw new Error("ACCOUNT_WIDGET_REVISION_INVALID");
     }
     command.expectedRevision = input.expectedRevision;
+  }
+  if (combined) {
+    const revision = input.expectedProfileRevision;
+    if (!Number.isSafeInteger(revision) || revision < 1 || revision >= Number.MAX_SAFE_INTEGER) {
+      throw new Error("ACCOUNT_WIDGET_PROFILE_REVISION_INVALID");
+    }
+    command.removeProfile = {
+      id: identifier(input.profileId, "ACCOUNT_WIDGET_PROFILE_INVALID"),
+      revision
+    };
   }
   if (action !== "delete") command.data = widgetData(input.data);
   return command;

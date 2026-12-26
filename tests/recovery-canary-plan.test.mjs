@@ -21,7 +21,7 @@ function workflowFixture(hasMfaResponse) {
     const value = load(read('.github/workflows/firebase-deploy.yml'));
     value.jobs.deploy.steps = value.jobs.deploy.steps.filter(item => item.name !== 'Recheck master and deploy Vault frame Firestore Rules only' &&
         item.name !== 'Recheck master and deploy revokeAllSessions only' && item.name !== 'Recheck master and deploy purgeArchivedAccount only' &&
-        item.name !== 'Recheck master and deploy transferAccountAttachment only');
+        item.name !== 'Recheck master and deploy transferAccountAttachment only' && item.name !== 'Recheck master and deploy manageAccountWidget only');
     value.on.workflow_dispatch.inputs.release_scope.options = hasMfaResponse
         ? ['hosting', 'recovery-prerequisites-disabled', 'mfa-recovery-response']
         : ['hosting', 'recovery-prerequisites-disabled'];
@@ -187,7 +187,9 @@ test('the revokeAllSessions scope deploys exactly that callable and only on its 
         ['--only functions:revokeAllSessions', '--only functions'],
         ['--only functions:revokeAllSessions', '--only functions:revokeAllSessions,functions:recoverMfaWithCode'],
         ["if: inputs.release_scope == 'revoke-all-sessions'", 'if: always()'],
-        ['|revoke-all-sessions|purge-archived-account|account-attachments)', '|purge-archived-account|account-attachments)'],
+        ['|revoke-all-sessions|purge-archived-account|account-attachments|account-widgets)', '|purge-archived-account|account-attachments|account-widgets)'],
+        ['--only functions:manageAccountWidget', '--only functions'],
+        ["if: inputs.release_scope == 'account-widgets'", 'if: always()'],
         ['--only functions:transferAccountAttachment', '--only functions'],
         ["if: inputs.release_scope == 'account-attachments'", 'if: always()'],
         ['--only functions:purgeArchivedAccount', '--only functions'],

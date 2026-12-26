@@ -23,7 +23,7 @@ test('widget deletion sends an explicit owner and rejects a stale account contex
  const sandbox={confirmFrameAction:async()=>{},auth,functions:{},httpsCallable:()=>async command=>{calls.push(command);return{data:{status:'applied'}}},navigator:{onLine:true},createEmbeddedWidgetIdentifiers:()=>({widgetId:'widget'})};
  vm.createContext(withStandaloneFrame(sandbox));vm.runInContext(source,sandbox);
  const widget={id:'widget',revision:1,context:'private',accountId:'record'};
- await sandbox.deleteAccountWidget(widget,{uid:'owner'});
+ await sandbox.deleteAccountWidget(widget,{uid:'owner',context:'private',accountId:'record'});
  assert.equal(calls[0].expectedOwnerUid,'owner');assert.equal(calls[0].action,'delete');
  auth.currentUser={uid:'other'};
  await assert.rejects(sandbox.deleteAccountWidget(widget,{uid:'owner'}),/SESSION_CHANGED/);

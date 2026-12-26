@@ -135,7 +135,7 @@ test('un solo cestino può rimuovere il widget generico anche dalla lista quando
  await f.init();const remove=f.all.filter(node=>node['aria-label']==='Rimuovi widget').at(-1);const pending=remove.onclick();
  await Promise.resolve();const input=f.all.find(node=>node.placeholder==='Accessi');input.value='Accessi';
  const removeBoth=f.all.find(node=>node.textContent==='Account e lista');assert.equal(removeBoth.disabled,false);removeBoth.onclick();await pending;
- assert.equal(f.widgetDeletes.length,1);assert.equal(f.profileDeletes.length,1);assert.equal(f.profileDeletes[0][0].id,'profile-account');
+ assert.equal(f.widgetDeletes.length,1);assert.equal(f.profileDeletes.length,0);assert.equal(f.widgetDeletes[0][2].id,'profile-account');
 });
 
 test('la rimozione dalla lista è disabilitata quando il profilo è usato da un altro account',async()=>{

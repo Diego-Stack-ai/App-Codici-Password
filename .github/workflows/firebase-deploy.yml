@@ -27,6 +27,7 @@ on:
           - revoke-all-sessions
           - purge-archived-account
           - account-attachments
+          - account-widgets
 
 permissions:
   contents: read
@@ -100,7 +101,7 @@ jobs:
           RELEASE_SCOPE: ${{ inputs.release_scope || 'hosting' }}
         run: |
           set -euo pipefail
-          case "$RELEASE_SCOPE" in hosting|recovery-prerequisites-disabled|mfa-recovery-response|vault-frame-rules|revoke-all-sessions|purge-archived-account|account-attachments) ;; *) exit 1 ;; esac
+          case "$RELEASE_SCOPE" in hosting|recovery-prerequisites-disabled|mfa-recovery-response|vault-frame-rules|revoke-all-sessions|purge-archived-account|account-attachments|account-widgets) ;; *) exit 1 ;; esac
           test "$GITHUB_REF" = "refs/heads/master"
           remote_master="$(git ls-remote origin refs/heads/master | cut -f1)"
           test -n "$remote_master"
@@ -200,7 +201,7 @@ jobs:
         run: npm ci
 
       - name: Install backend deployment dependencies
-        if: inputs.release_scope == 'recovery-prerequisites-disabled' || inputs.release_scope == 'mfa-recovery-response' || inputs.release_scope == 'revoke-all-sessions' || inputs.release_scope == 'purge-archived-account' || inputs.release_scope == 'account-attachments'
+        if: inputs.release_scope == 'recovery-prerequisites-disabled' || inputs.release_scope == 'mfa-recovery-response' || inputs.release_scope == 'revoke-all-sessions' || inputs.release_scope == 'purge-archived-account' || inputs.release_scope == 'account-attachments' || inputs.release_scope == 'account-widgets'
         run: npm ci --prefix functions
 
       - name: Prepare immutable release manifest
@@ -310,6 +311,20 @@ jobs:
           node scripts/plan-recovery-canary.mjs --check
           node scripts/build-vault-account-backend.mjs --check
           node node_modules/firebase-tools/lib/bin/firebase.js deploy --project appcodici-password --only functions:transferAccountAttachment --non-interactive --token "$FIREBASE_TOKEN"
+
+      - name: Recheck master and deploy manageAccountWidget only
+        if: inputs.release_scope == 'account-widgets'
+        shell: bash
+        env:
+          FIREBASE_TOKEN: ${{ secrets.FIREBASE_TOKEN }}
+        run: |
+          set -euo pipefail
+          remote_master="$(git ls-remote origin refs/heads/master | cut -f1)"
+          test -n "$remote_master"
+          test "$GITHUB_SHA" = "$remote_master"
+          node scripts/plan-recovery-canary.mjs --check
+          node scripts/build-vault-account-backend.mjs --check
+          node node_modules/firebase-tools/lib/bin/firebase.js deploy --project appcodici-password --only functions:manageAccountWidget --non-interactive --token "$FIREBASE_TOKEN"
 
       - name: Verify deployed manifest and critical assets
         if: inputs.release_scope == 'hosting'
