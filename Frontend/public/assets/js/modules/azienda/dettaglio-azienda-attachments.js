@@ -7,7 +7,7 @@ import {confirmFrameAction} from '../core/vault-frame-client.js';
  * Init: initAttachmentModule(ctx)
  */
 
-import { db, storage } from '../../firebase-config.js?v=1.2.309';
+import { db, storage } from '../../firebase-config.js?v=1.2.310';
 import {decideAttachmentContent} from '../shared/attachment-content-policy.mjs';
 import { doc, collection, deleteDoc } from "/assets/js/vendor/firebase-runtime.js";
 import { ref, deleteObject } from "/assets/js/vendor/firebase-runtime.js";

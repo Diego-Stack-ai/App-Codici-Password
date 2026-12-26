@@ -2,7 +2,7 @@
  * Rendering e apertura sicura degli allegati incorporati nell'anagrafica azienda.
  */
 
-import { auth } from '../../firebase-config.js?v=1.2.309';
+import { auth } from '../../firebase-config.js?v=1.2.310';
 import { onAuthStateChanged } from "/assets/js/vendor/firebase-runtime.js";
 import { createElement, setChildren, clearElement } from '../../dom-utils.js';
 import { showToast } from '../../ui-core-v129.js';
