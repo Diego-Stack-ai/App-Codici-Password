@@ -51,6 +51,35 @@ test('widget receipts bind lifecycle and collisions in emulator transactions', {
         if(command.action==='update') await assert.rejects(invoke({...command,expectedRevision:99}),e=>e.details?.reason==='ACCOUNT_WIDGET_RESULT_UNVERIFIED');
         assert.deepEqual(await snapshot(),before);
       }
+      const target = db.doc(paths.widget);
+      const profile = db.doc(`users/${uid}/accountWidgetProfiles/template`);
+      const sibling = db.doc(`users/${uid}/accountWidgets/sibling`);
+      const stored = {kind:'embedded', context, accountId:'a', ...(context==='company'?{companyId:'c'}:{}),
+        profileId:'template', profileCategory:'account', revision:3};
+      const preserved = {...stored, profileId:'preserved'};
+      await target.set(stored);
+      await profile.set({category:'account', revision:2});
+      await sibling.set(preserved);
+      const both = {action:'deleteWithProfile', profileId:'template', expectedProfileRevision:2,
+        expectedRevision:3, operationId:'combined'};
+      for (const change of [{profileId:'wrong'}, {expectedProfileRevision:1}, {expectedProfileRevision:0}]) {
+        await assert.rejects(invoke({...both,...change}));
+        assert.deepEqual((await target.get()).data(),stored);
+        assert.equal((await profile.get()).exists,true);
+      }
+      assert.equal((await invoke({...both,expectedRevision:2})).status,'conflict');
+      await sibling.set({...stored,accountId:'other'});
+      await assert.rejects(invoke(both),e=>e.code==='failed-precondition');
+      assert.equal((await target.get()).exists,true);
+      assert.equal((await profile.get()).exists,true);
+      await sibling.set(preserved);
+      const replies = await Promise.all([invoke(both),invoke(both)]);
+      assert.deepEqual(replies.map(r=>r.duplicate).sort(),[false,true]);
+      assert.equal((await target.get()).exists,false);
+      assert.equal((await profile.get()).exists,false);
+      assert.deepEqual((await sibling.get()).data(),preserved);
+      await assert.rejects(invoke({...both,action:'delete'}),e=>e.details?.reason==='ACCOUNT_WIDGET_RESULT_UNVERIFIED');
+      await assert.rejects(invoke({...both,profileId:'preserved'}),e=>e.details?.reason==='ACCOUNT_WIDGET_RESULT_UNVERIFIED');
       // Widget is now absent: another existing Account must not reuse this receipt.
       const other={...base,accountId:'other'};
       await db.doc(policy.accountWidgetPaths(uid,other).account).set({synthetic:true});

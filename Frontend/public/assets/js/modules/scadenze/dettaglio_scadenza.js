@@ -8,7 +8,7 @@ import {createDeadlineDeleteGuard} from './deadline-delete-guard.mjs';
  */
 
 import { getFooterReady } from '../../footer-state.js';
-import { auth, db, enableAppCheck, functions, storage } from '../../firebase-config.js?v=1.2.308';
+import { auth, db, enableAppCheck, functions, storage } from '../../firebase-config.js?v=1.2.309';
 import { deleteDoc, doc, serverTimestamp, updateDoc, runTransaction, onAuthStateChanged } from "/assets/js/vendor/firebase-runtime.js";
 import { deleteObject, getBytes, ref } from "/assets/js/vendor/firebase-runtime.js";
 import { httpsCallable } from "/assets/js/vendor/firebase-runtime.js";

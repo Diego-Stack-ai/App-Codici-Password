@@ -1,5 +1,10 @@
 # Incarico corrente
 
+## 1.2.309 — Rimozione Widget Account
+
+Autorizzati dall’utente sviluppo e collaudo locale per account privati e aziendali. Rimozione atomica del modello esclusivo e del widget con una conferma, verifica della vista e gestione delle interruzioni. Collaudo con dati sintetici completato. Autorizzati ramo, PR, merge dopo i controlli e rilascio tramite GitHub Actions della sola correzione widget. Aggiunto lo scope manuale account-widgets per manageAccountWidget. Prima la funzione, poi Hosting, con approvazione finale dell’utente per ciascun deployment. Esclusi Rules, altre funzioni e dati reali.
+
+
 ## 1.2.308 — Ritaglio foto
 
 Diego autorizza la preparazione e i controlli locali sulla base 1.2.307 (64bd71c). Solo editor di ritaglio condiviso e aggiornamento di versione. Sono esclusi pubblicazione, modifiche ai servizi e integrazioni di laboratorio.

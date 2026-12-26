@@ -154,3 +154,64 @@ for (const company of [false, true]) {
   });
  }
 }
+
+const deletionClient = (await readFile(new URL(base+'../data/account-widget-client.js',import.meta.url),'utf8'))
+    .replace(/^import[\s\S]*?;\r?\n/gm,'').replace(/export /g,'');
+for (const context of ['private','company']) {
+    for (const mode of ['ok','lost','retry','refresh','cancel','account','conflict']) {
+        test('widget deletion '+context+' / '+mode, async () => {
+            const f=fixture(2), s=f.sandbox;
+            const scope={...f.scope,context,...(context==='company'?{companyId:'demo'}:{})};
+            let widgets=['a','b'].map(id=>({id,title:id,revision:1,profileId:'p'+id,profileCategory:'account',
+                kind:'embedded',accountId:'one',context,companyId:scope.companyId,
+                fields:[{type:'text',label:'Test',value:'demo',order:0}]}));
+            let profiles=widgets.map(w=>({id:w.profileId,title:w.title,category:'account',revision:1,fields:[]}));
+            let confirmations=0, unavailable=['refresh','retry'].includes(mode);
+            const calls=[];
+            Object.assign(s,{
+                functions:{}, widgetTemplateSignature:w=>w.title,
+                listAccountWidgets:async()=>widgets, listAccountWidgetProfiles:async()=>profiles,
+                listAccountWidgetProfilesConfirmed:async()=>profiles,
+                listAccountWidgetsConfirmed:async()=>{if(unavailable)throw Error('READ');return widgets},
+                createEmbeddedWidgetIdentifiers:widgetId=>({widgetId,operationId:'op'}),
+                confirmFrameAction:async()=>{confirmations++;if(mode==='cancel')throw Error('cancel')},
+                httpsCallable:(_,name)=>async cmd=>{
+                    calls.push({name,cmd});
+                    if(mode==='conflict')return {data:{status:'conflict'}};
+                    widgets=widgets.filter(w=>w.id!==cmd.widgetId);
+                    profiles=profiles.filter(p=>p.id!==cmd.profileId);
+                    if(['lost','retry'].includes(mode))throw Error('NETWORK');
+                    return {data:{status:'applied'}};
+                }
+            });
+            s.deleteAccountWidget=vm.runInContext('(()=>{'+deletionClient+'; return deleteAccountWidget})()',s);
+            await s.initAccountEmbeddedWidgets(scope);
+            const cards=()=>f.roots['account-widgets-list'].querySelectorAll('strong').map(n=>n.textContent);
+            const remove=f.body.querySelector('.account-widget-delete');
+            const pending=remove.click();
+            remove.click();
+            assert.equal(f.dialogs.length,1);
+            f.dialogs[0].querySelector('input').value='a';
+            f.button(mode==='account'?'Solo dall’account':'Account e lista').click();
+            await pending;
+            assert.equal(confirmations,1);
+            if(mode==='retry'){
+                assert.ok(cards().includes('a'));
+                unavailable=false;
+                await f.button('Rimozione da verificare · Aggiorna').click();
+            }
+            assert.equal(calls.length,mode==='cancel'?0:1);
+            if(calls.length){
+                assert.equal(calls[0].name,'manageAccountWidget');
+                assert.equal(calls[0].cmd.action,mode==='account'?'delete':'deleteWithProfile');
+                assert.equal(calls[0].cmd.companyId,scope.companyId);
+            }
+            const retained=['cancel','conflict'].includes(mode);
+            assert.equal(cards().includes('a'),retained);
+            assert.ok(cards().includes('b'));
+            assert.ok(profiles.some(p=>p.id==='pb'));
+            assert.equal(profiles.some(p=>p.id==='pa'),retained||mode==='account');
+            assert.equal(f.toasts.at(-1)[1],retained||mode==='refresh'?'warning':'success');
+        });
+    }
+}

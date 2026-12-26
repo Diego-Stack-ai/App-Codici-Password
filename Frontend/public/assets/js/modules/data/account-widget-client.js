@@ -1,5 +1,5 @@
 import {confirmFrameAction} from '../core/vault-frame-client.js';
-import {auth, functions} from '../../firebase-config.js?v=1.2.308';
+import {auth, functions} from '../../firebase-config.js?v=1.2.309';
 import {httpsCallable} from '/assets/js/vendor/firebase-runtime.js';
 import {encrypt, ensureVaultKeyMaterial} from '../core/security-manager.js';
 import {
@@ -64,13 +64,28 @@ export async function updateAccountWidget(widgetId, expectedRevision, data, acco
     }, uid);
 }
 
-export async function deleteAccountWidget(widget, account) {
-    assertSession(account, auth.currentUser?.uid);
-    await confirmFrameAction('permanent-delete', {id: widget.id, revision: widget.revision, accountId: account.accountId});
-    assertSession(account, auth.currentUser?.uid);
-    const ids = createEmbeddedWidgetIdentifiers(widget.id);
-    return send({
-        ...ids, action: 'delete', expectedRevision: Number(widget.revision || 0),
-        ...contextFields(widget)
-    });
+export async function deleteAccountWidget(widget, account, profile = null, onSending = () => {}) {
+    const uid = auth.currentUser?.uid;
+    assertSession(account, uid);
+    if (profile && (profile.id !== widget.profileId || profile.category !== 'account' ||
+        !Number.isSafeInteger(profile.revision) || profile.revision < 1 || widget.bankId)) {
+        throw new Error('Modello non verificabile. Aggiorna la scheda.');
+    }
+    const command = {
+        ...createEmbeddedWidgetIdentifiers(widget.id),
+        action: profile ? 'deleteWithProfile' : 'delete',
+        expectedRevision: Number(widget.revision || 0),
+        ...contextFields(widget),
+        ...(profile ? {profileId: profile.id, expectedProfileRevision: profile.revision} : {})
+    };
+    if (account.accountId !== command.accountId || account.context !== command.context ||
+        (command.context === 'company' && account.companyId !== command.companyId)) {
+        throw new Error('WIDGET_SESSION_CHANGED');
+    }
+    const proof = await confirmFrameAction('permanent-delete', command);
+    assertSession(account, uid);
+    proof?.assertLocal?.();
+    if (!navigator.onLine) throw new Error('I Widget Account si modificano soltanto online.');
+    onSending();
+    return send(command, uid);
 }

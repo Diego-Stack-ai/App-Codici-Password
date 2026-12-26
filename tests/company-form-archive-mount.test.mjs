@@ -21,6 +21,7 @@ const formSave = strip(await readFile(new URL('azienda/form-azienda-save.js', mo
     .replace("await import('../settings/archive-account-service.js')",
         'await Promise.resolve({archiveAccount: globalThis.archiveAccount, archiveConfirmMessage: globalThis.archiveConfirmMessage})');
 const page = strip(await readFile(new URL('azienda/form_account_azienda.js', modules), 'utf8'))
+    .replace(/import\('\.\.\/shared\/account-embedded-widgets\.js\?v=[\d.]+'\)/, 'Promise.resolve({initAccountEmbeddedWidgets: globalThis.initAccountEmbeddedWidgets})')
     .replaceAll("import('./form-azienda-save.js')", 'Promise.resolve({saveAccount: globalThis.saveAccount, deleteAccount: globalThis.deleteAccount})');
 // M7-R7C-1: il servizio usa gli helper di ciclo/invito di `utils.js`, caricati nel
 // contesto come modulo reale (stessa tecnica degli altri moduli del banco).

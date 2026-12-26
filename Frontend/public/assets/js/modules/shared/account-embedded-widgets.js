@@ -6,7 +6,7 @@ import {decrypt, ensureVaultKeyMaterial} from '../core/security-manager.js';
 import {
     createAccountWidget, deleteAccountWidget, updateAccountWidget
 } from '../data/account-widget-client.js';
-import {createWidgetProfile, deleteWidgetProfile} from '../data/widget-profile-client.js';
+import {createWidgetProfile} from '../data/widget-profile-client.js';
 import {
     listAccountWidgetProfiles, listAccountWidgetProfilesConfirmed, listPrivateAccountAttachments, listCompanyAccountAttachments,
     listAccountWidgets, listAccountWidgetsConfirmed
@@ -309,6 +309,8 @@ function widgetCard(widget, context, refresh, catalogState = {}) {
     let collapsed = widget.collapsed === true;
     let dirty = false;
     let preservedLegacyProfile = false;
+    let removing = false;
+    let disposed = false;
     const fields = createElement('div', {className: 'shared-account-fields account-widget-fields'});
     const fieldReaders = [];
     const markDirty = () => { dirty = true; };
@@ -400,64 +402,77 @@ function widgetCard(widget, context, refresh, catalogState = {}) {
         createElement('button', {
             type: 'button', className: 'shared-account-reveal account-widget-delete', 'aria-label': 'Rimuovi widget',
             onclick: async () => {
-                if (!context.active()) return;
-                const allWidgets = catalogState.widgets || [];
-                const genericWidget = !widget.bankId && widget.profileCategory !== 'bank';
-                const signature = widgetTemplateSignature(widget);
-                const profileUses = widget.profileId
-                    ? allWidgets.filter(candidate => candidate.profileId === widget.profileId).length
-                    : allWidgets.filter(candidate => candidate?.kind === 'embedded' && !candidate.profileId && !candidate.bankId &&
-                        widgetTemplateSignature(candidate) === signature).length;
-                const canRemoveFromCatalog = genericWidget && profileUses === 1;
-                const usageMessage = genericWidget && profileUses > 1
-                    ? ` Il modello è utilizzato in altri ${profileUses - 1} account e non può essere eliminato dalla lista.` : '';
-                const confirmation = await context.requestChoice('Rimuovi widget',
-                    `Riscrivi “${widget.title}”, poi scegli se rimuoverlo soltanto da questo account o anche dalla lista dei widget disponibili.${usageMessage}`,
-                    [
-                        {value: 'account', text: 'Solo dall’account', className: 'btn-secondary'},
-                        {value: 'catalog', text: 'Account e lista', className: 'btn-primary', disabled: !canRemoveFromCatalog,
-                            disabledReason: genericWidget ? 'Il modello è utilizzato in altri account.' : 'Disponibile soltanto per i widget generici.'}
-                    ], {placeholder: widget.title});
-                if (!context.active() || confirmation === null) return;
-                if (confirmation.input.trim() !== widget.title.trim()) {
-                    showToast(t('dyn_widget_delete_name_mismatch'), 'warning');
-                    return;
-                }
-                let widgetRemoved = false;
+                if (!context.active() || disposed || removing) return;
+                removing = true;
                 try {
-                    if (confirmation.choice === 'account' && genericWidget && !widget.profileId && profileUses === 1 &&
-                        !preservedLegacyProfile && !(catalogState.profiles || []).some(profile =>
-                            profile?.category === 'account' && widgetTemplateSignature(profile) === signature)) {
-                        const [template] = legacyAccountWidgetTemplates([widget], []);
-                        if (template) {
-                            await createWidgetProfile({
-                                category: 'account', title: template.title, description: template.description,
-                                icon: template.icon, color: template.color, fields: template.fields
-                            });
-                            preservedLegacyProfile = true;
-                        }
-                    }
-                    await deleteAccountWidget(widget, context);
-                    widgetRemoved = true;
-                    if (confirmation.choice === 'catalog' && widget.profileId) {
-                        const profile = (catalogState.profiles || []).find(candidate => candidate.id === widget.profileId);
-                        if (!profile) throw new Error('Profilo Widget non disponibile. Il Widget è stato rimosso dall’account, ma resta nella lista.');
-                        await deleteWidgetProfile(profile);
-                    }
-                    if (!context.active()) return;
-                    await refresh(true);
-                    if (context.active()) showToast(confirmation.choice === 'catalog'
-                        ? 'Widget rimosso dall’account e dalla lista.' : 'Widget rimosso dall’account.', 'success');
-                }
-                catch (error) {
-                    if (!context.active()) return;
-                    if (widgetRemoved) await refresh(true);
-                    if (context.active()) showToast(error.message || (widgetRemoved
-                        ? 'Widget rimosso dall’account, ma il modello è rimasto nella lista.' : 'Rimozione non riuscita.'), 'error');
+                    await removeWidget();
+                } finally {
+                    removing = false;
                 }
             }
         }, [createElement('span', {className: 'material-symbols-outlined notranslate', textContent: 'delete'})])
     ]) : null;
+    async function removeWidget() {
+        const allWidgets = catalogState.widgets || [];
+        const genericWidget = !widget.bankId && widget.profileCategory !== 'bank';
+        const signature = widgetTemplateSignature(widget);
+        const profileUses = widget.profileId
+            ? allWidgets.filter(candidate => candidate.profileId === widget.profileId).length
+            : allWidgets.filter(candidate => candidate?.kind === 'embedded' && !candidate.profileId && !candidate.bankId &&
+                widgetTemplateSignature(candidate) === signature).length;
+        const canRemoveFromCatalog = genericWidget && profileUses === 1;
+        const usageMessage = genericWidget && profileUses > 1
+            ? ` Il modello è utilizzato in altri ${profileUses - 1} account e non può essere eliminato dalla lista.` : '';
+        const confirmation = await context.requestChoice('Rimuovi widget',
+            `Riscrivi “${widget.title}”, poi scegli se rimuoverlo soltanto da questo account o anche dalla lista dei widget disponibili.${usageMessage}`,
+            [
+                {value: 'account', text: 'Solo dall’account', className: 'btn-secondary'},
+                {value: 'catalog', text: 'Account e lista', className: 'btn-primary', disabled: !canRemoveFromCatalog,
+                    disabledReason: genericWidget ? 'Il modello è utilizzato in altri account.' : 'Disponibile soltanto per i widget generici.'}
+            ], {placeholder: widget.title});
+        if (!context.active() || confirmation === null) return;
+        if (confirmation.input.trim() !== widget.title.trim()) {
+            showToast(t('dyn_widget_delete_name_mismatch'), 'warning');
+            return;
+        }
+        if (disposed || !context.active()) return;
+        const fromList = confirmation.choice === 'catalog';
+        const profile = fromList && widget.profileId
+            ? catalogState.profiles.find(item => item.id === widget.profileId) : null;
+        if (fromList && (!canRemoveFromCatalog || (widget.profileId && !profile))) {
+            showToast('Modello non disponibile. Riapri la scheda.', 'warning');
+            return;
+        }
+        let sent = false;
+        let applied = false;
+        try {
+            if (confirmation.choice === 'account' && genericWidget && !widget.profileId && profileUses === 1 &&
+                !preservedLegacyProfile && !(catalogState.profiles || []).some(profile =>
+                    profile?.category === 'account' && widgetTemplateSignature(profile) === signature)) {
+                const [template] = legacyAccountWidgetTemplates([widget], []);
+                if (template) {
+                    await createWidgetProfile({
+                        category: 'account', title: template.title, description: template.description,
+                        icon: template.icon, color: template.color, fields: template.fields
+                    });
+                    preservedLegacyProfile = true;
+                }
+            }
+            if (disposed || !context.active()) return;
+            await deleteAccountWidget(widget, context, profile, () => { sent = true; });
+            applied = true;
+        } catch (error) {
+            if (!context.active() || disposed) return;
+            if (!sent) {
+                showToast(error.message === 'FRAME_CONFIRMATION_REQUIRED'
+                    ? 'Conferma non completata. Nessuna cancellazione inviata.'
+                    : error.message || 'Rimozione interrotta.', 'warning');
+                return;
+            }
+        }
+        if (!context.active() || disposed) return;
+        await catalogState.reconcile(widget, profile, fromList, applied);
+    }
     const card = createElement('article', {className: 'account-widget-block'}, [
         createElement('div', {className: 'shared-account-card-heading account-widget-heading'}, [
             toggle,
@@ -469,6 +484,7 @@ function widgetCard(widget, context, refresh, catalogState = {}) {
     ]);
     let unregister = () => {};
     card.destroy = () => {
+        disposed = true;
         dirty = false;
         clearWidgetValues(card);
         if (context.editable) widget.fields.forEach(field => { field.value = ''; });
@@ -679,6 +695,67 @@ export async function initAccountEmbeddedWidgets(context) {
             if (context.active()) attachTemplate.disabled = !templateSelect.value;
         }
     };
+    const catalog = {widgets: [], profiles: [], reconcile};
+    function updateCatalog(widgets, allWidgets, profiles) {
+        catalog.widgets = allWidgets;
+        catalog.profiles = profiles;
+        insertedWidgets = widgets;
+        availableTemplates = [
+            ...profilesForCategory(profiles, 'account'),
+            ...legacyAccountWidgetTemplates(allWidgets, profiles),
+            ...profilesForCategory(profiles, 'bank')
+        ];
+        updateTemplateMenu();
+    }
+    // A missing acknowledgement only permits a new read, never another delete.
+    async function reconcile(target, profile, fromList, applied) {
+        const original = cards.get(target.id);
+        const current = () => context.active() && original && cards.get(target.id) === original;
+        let snapshot;
+        for (let attempt = 0; attempt < 2 && current(); attempt++) {
+            try {
+                const [widgets, profiles] = await Promise.all([
+                    listAccountWidgetsConfirmed(context.uid), listAccountWidgetProfilesConfirmed(context.uid)
+                ]);
+                snapshot = {widgets, profiles};
+                if (!widgets.some(item => item.id === target.id)) break;
+            } catch {
+                // A failed read is not an empty collection.
+            }
+        }
+        if (!current()) return;
+        if (snapshot?.widgets.some(item => item.id === target.id)) {
+            showToast('Il widget risulta ancora presente. Riapri la scheda per verificarlo.', 'warning');
+            return;
+        }
+        if (!snapshot && !applied) {
+            const retry = createElement('button', {type: 'button', className: 'btn-modal btn-secondary',
+                textContent: 'Rimozione da verificare · Aggiorna', onclick: async () => {
+                    if (!current() || retry.disabled) return;
+                    retry.disabled = true;
+                    retry.remove();
+                    await reconcile(target, profile, fromList, false);
+                }});
+            for (const control of original.card.querySelectorAll('button,input')) control.disabled = true;
+            original.card.appendChild(retry);
+            showToast('Esito incerto. Usa Aggiorna senza ripetere la cancellazione.', 'warning');
+            return;
+        }
+        // Keep the other cards mounted, including any unsaved field values.
+        original.card.destroy();
+        original.card.remove();
+        cards.delete(target.id);
+        const widgets = snapshot?.widgets ?? catalog.widgets.filter(item => item.id !== target.id);
+        const profiles = snapshot?.profiles ?? catalog.profiles.filter(item => item.id !== profile?.id);
+        updateCatalog(insertedWidgets.filter(item => item.id !== target.id), widgets, profiles);
+        if (profile && profiles.some(item => item.id === profile.id)) {
+            showToast('Widget assente dall’account. Modello ancora presente nella lista.', 'warning');
+        } else if (!snapshot) {
+            showToast('Rimozione confermata. Riapri la scheda per aggiornare la lista.', 'warning');
+        } else {
+            showToast(fromList ? 'Widget rimosso dall’account e dalla lista.' : 'Widget rimosso dall’account.', 'success');
+        }
+    }
     const refresh = async confirmed => {
         if (!context.active()) return;
         const reading = ++readVersion;
@@ -697,13 +774,7 @@ export async function initAccountEmbeddedWidgets(context) {
             if (context.editable) editableWidgets.flat().forEach(field => { field.value = ''; });
             return;
         }
-        insertedWidgets = widgets;
-        availableTemplates = [
-            ...profilesForCategory(profiles, 'account'),
-            ...legacyAccountWidgetTemplates(allWidgets, profiles),
-            ...profilesForCategory(profiles, 'bank')
-        ];
-        updateTemplateMenu();
+        updateCatalog(widgets, allWidgets, profiles);
         for (const {card} of cards.values()) { card.destroy?.(); card.remove(); }
         cards.clear();
         clearWidgetValues(list);
@@ -711,7 +782,7 @@ export async function initAccountEmbeddedWidgets(context) {
         widgets.forEach((widget, index) => cards.set(widget.id, {widget, card: widgetCard({
             ...widget,
             fields: editableWidgets[index]
-        }, context, refresh, {widgets: allWidgets, profiles})}));
+        }, context, refresh, catalog)}));
         placeBankWidgets();
         if (add) {
             add.classList.toggle('hidden', !editable);
