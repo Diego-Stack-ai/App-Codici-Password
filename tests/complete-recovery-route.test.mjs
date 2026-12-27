@@ -77,6 +77,7 @@ function authFixture({verified = true, enabled = false} = {}) {
         hasCompleteRecoveryIntent: location => routes.hasCompleteRecoveryIntent(location, true),
         COMPLETE_RECOVERY_PATH: routes.COMPLETE_RECOVERY_PATH, COMPLETE_RECOVERY_LOGIN_PATH: routes.COMPLETE_RECOVERY_LOGIN_PATH,
         COMPLETE_RECOVERY_ENABLED: enabled,
+        ONLINE_VAULT_ENABLED: routes.ONLINE_VAULT_ENABLED,
         onAuthStateChanged: (_auth, callback) => { observer = callback; }, navigator: {onLine: true},
         window: {location, dispatchEvent: () => {}}, CustomEvent: class CustomEvent {}});
     vm.runInContext(authSource, context);

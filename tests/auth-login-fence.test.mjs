@@ -71,3 +71,12 @@ test('listener during explicit login does not navigate and resumes afterwards',a
  release();await pending;await notify(f.user);
  assert.equal(f.context.window.location.href,'home_page.html');
 });
+
+test('online vault keeps Auth session-only even when remember was selected',async()=>{
+    const f=fixture();
+    f.context.ONLINE_VAULT_ENABLED=true;
+    let selected;
+    f.context.setPersistence=async (_,mode)=>{selected=mode;};
+    await f.run("login('synthetic@example.invalid','SYNTHETIC-PASSWORD', true)");
+    assert.equal(selected,f.context.browserSessionPersistence);
+});
