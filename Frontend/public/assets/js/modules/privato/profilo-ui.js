@@ -1,4 +1,4 @@
-import { auth, db, storage } from '../../firebase-config.js?v=1.2.310';
+import { auth, db, storage } from '../../firebase-config.js?v=1.2.311';
 import { doc, updateDoc } from "/assets/js/vendor/firebase-runtime.js";
 import { ref, uploadBytes, getDownloadURL, deleteObject } from "/assets/js/vendor/firebase-runtime.js";
 import { createElement, clearElement } from '../../dom-utils.js';
@@ -134,45 +134,33 @@ export async function updateProfileLabelOptions(configKey, options) {
 
 // ─── COLLAPSIBLE SECTIONS ─────────────────────────────────────────────────────
 
+function toggleSection(event) {
+    const header = event.currentTarget;
+    const container = document.getElementById(`${header.dataset.section}-view-container`);
+    if (!container) return;
+    container.classList.toggle('collapsed', header.classList.toggle('collapsed'));
+}
+
 export function setupCollapsibleSections() {
-    const headers = document.querySelectorAll('.collapsible-header');
-    headers.forEach(header => {
-        header.addEventListener('click', () => {
-            const sectionName = header.dataset.section;
-            const container = document.getElementById(`${sectionName}-view-container`);
-            if (!container) return;
-            const isCollapsed = header.classList.contains('collapsed');
-            if (isCollapsed) {
-                header.classList.remove('collapsed');
-                container.classList.remove('collapsed');
-            } else {
-                header.classList.add('collapsed');
-                container.classList.add('collapsed');
-            }
-        });
+    document.querySelectorAll('.collapsible-header').forEach(header => {
+        header.addEventListener('click', toggleSection);
     });
 }
 
-// ─── CUSTOM DROPDOWNS ENGINE ──────────────────────────────────────────────────
+function handleDropdownClick(event) {
+    const trigger = event.target.closest('.dropdown-trigger');
+    const menu = trigger?.closest('[data-custom-select]')?.querySelector('.base-dropdown-menu');
+    document.querySelectorAll('.base-dropdown-menu.show').forEach(other => {
+        if (other !== menu) other.classList.remove('show');
+    });
+    if (menu) {
+        event.stopPropagation();
+        menu.classList.toggle('show');
+    }
+}
 
 export function initProxyDropdowns() {
-    document.addEventListener('click', (e) => {
-        const trigger = e.target.closest('.dropdown-trigger');
-        const container = trigger?.closest('[data-custom-select]');
-        const menu = container?.querySelector('.base-dropdown-menu');
-
-        // Chiudi tutti gli altri
-        document.querySelectorAll('.base-dropdown-menu.show').forEach(m => {
-            if (m !== menu) m.classList.remove('show');
-        });
-
-        if (trigger && menu) {
-            e.stopPropagation();
-            menu.classList.toggle('show');
-        } else if (!e.target.closest('.base-dropdown-menu')) {
-            document.querySelectorAll('.base-dropdown-menu.show').forEach(m => m.classList.remove('show'));
-        }
-    });
+    document.addEventListener('click', handleDropdownClick);
 }
 
 /**

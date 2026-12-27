@@ -1,5 +1,6 @@
+import {editorActions} from './deadline-inline-editor.js';
 import {readDeadlineRulesDomain, rememberDeadlineRulesDomain} from './deadline-rules-preference.js';
-import {auth, db} from '../../firebase-config.js?v=1.2.310';
+import {auth, db} from '../../firebase-config.js?v=1.2.311';
 import {doc, setDoc} from '/assets/js/vendor/firebase-runtime.js';
 import {createElement, setChildren} from '../../dom-utils.js';
 import {getCurrentLanguage, t} from '../../translations.js';
@@ -292,13 +293,18 @@ async function loadDomainInventories(user, root, active) {
             configs: {deadlineConfig, deadlineConfigDocuments, generalConfig}, deadlines
         });
         const configsBySource = {deadlineConfig, deadlineConfigDocuments, generalConfig};
+        let outdated = false;
+        const isCurrent = () => !outdated && active();
+        const guard = editorActions(isCurrent, () => showToast(t('error_config_save'), 'error'));
         const persistRules = async (sourceId, nextRules, {reload = true} = {}) => {
+            if (!isCurrent() || navigator.onLine === false) throw new Error(t('error_config_save'));
             if (!Object.hasOwn(configsBySource, sourceId)) throw new Error(t('deadline_domain_error'));
             await setDoc(doc(db, 'users', user.uid, 'settings', sourceId), {deadlineTypes: nextRules}, {merge: true});
+            outdated = true;
             if (reload && active()) await loadDomainInventories(user, root, active);
         };
         const actions = {
-            async rename(configuration) {
+            rename: guard(async (_, configuration) => {
                 if (configuration.linkedDeadlineIds.length) {
                     showToast(t('deadline_domain_rule_linked_blocked'), 'info');
                     return;
@@ -310,8 +316,8 @@ async function loadDomainInventories(user, root, active) {
                     ...sourceConfig.deadlineTypes[configuration.sourceIndex], name: name.trim()
                 });
                 await persistRules(configuration.sourceId, next.deadlineTypes);
-            },
-            async remove(configuration) {
+            }),
+            remove: guard(async (_, configuration) => {
                 if (configuration.linkedDeadlineIds.length) {
                     showToast(t('deadline_domain_rule_linked_blocked'), 'info');
                     return;
@@ -320,13 +326,13 @@ async function loadDomainInventories(user, root, active) {
                 const sourceConfig = configsBySource[configuration.sourceId] || {deadlineTypes: []};
                 const next = sourceConfig.deadlineTypes.filter((_, index) => index !== configuration.sourceIndex);
                 await persistRules(configuration.sourceId, next);
-            }
+            })
         };
         containers.forEach(container => renderDomainSummary(container,
             inventory[container.dataset.deadlineDomainSummary], actions));
 
         root.querySelectorAll('[data-deadline-add-rule]').forEach(addRule => {
-            addRule.onclick = async () => {
+            addRule.onclick = guard(async () => {
                 const domain = addRule.dataset.deadlineAddRule || 'contracts';
                 const sourceId = domain === 'vehicles' ? 'deadlineConfig' : 'generalConfig';
                 const sourceConfig = configsBySource[sourceId] || {deadlineTypes: []};
@@ -342,15 +348,15 @@ async function loadDomainInventories(user, root, active) {
                         freq: validateDeadlineFrequency(frequencyValue), domain
                     }, {id: `rule-${globalThis.crypto?.randomUUID?.() || Date.now()}`, domain});
                     const next = appendDeadlineType(sourceConfig, createdRule);
-                    const returning = Boolean(deadlineEditorReturnTarget());
-                    await persistRules(sourceId, next.deadlineTypes, {reload: !returning});
+                    await persistRules(sourceId, next.deadlineTypes, {reload: false});
+                    if (!active()) return;
                     if (!prepareDeadlineEditorReturn({sourceId, rule: createdRule, domain}) && active()) {
                         await loadDomainInventories(user, root, active);
                     }
                 } catch (error) {
-                    showToast(error.message || t('error_config_save'), 'error');
+                    if (active()) showToast(error.message || t('error_config_save'), 'error');
                 }
-            };
+            });
         });
     } catch (error) {
         if (!active()) return;

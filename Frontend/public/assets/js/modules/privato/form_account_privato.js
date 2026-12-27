@@ -1,9 +1,10 @@
+import { bindSuggestionDismissal, renderAccountGuests, renderAccountSuggestions } from '../shared/account-guests.js';
 import {normalizeEditableBankingAccounts, hasRealBankingData} from '../shared/banking-model.js';
 import {canRecoverPrivateAccount} from './private-account-offline-policy.js';
-import {auth} from '../../firebase-config.js?v=1.2.310';
+import {auth} from '../../firebase-config.js?v=1.2.311';
 import { findProfileAccountItem } from '../privato/profile-model.js';
 async function loadCompanyProfileContact(uid, draft) {
-    const links = await import('../azienda/company-profile-link.js?v=1.2.310');
+    const links = await import('../azienda/company-profile-link.js?v=1.2.311');
     return links.loadCompanyProfileContact(uid, draft);
 }
 /**
@@ -15,20 +16,20 @@ import { createElement, setChildren, clearElement } from '../../dom-utils.js';
 import { showConfirmModal, showToast } from '../../ui-core-v129.js';
 import { t } from '../../translations.js';
 import { logError } from '../../utils.js';
-import { decrypt, ensureVaultKeyMaterial } from '../core/security-manager.js';
+import { ensureVaultKeyMaterial } from '../core/security-manager.js';
 import { getPrivateAccount, getPrivateAccountConfirmed, getUserProfile, listContacts } from '../data/vault-repository.js';
 import { prepareProfileEmailAccountValues } from './profile-model.js';
 import { decryptRequiredValue as decodeProfileContactValue } from '../core/crypto-utils.js';
 import { ACCOUNT_MODES, accountModeFromFlagId, accountModeFromFlags, accountModeFromRecord, filterRecipientContacts, getAccountModeFlags, isOwnerRecipientEmail, normalizeRecipientEmail, preferenceForRecipient, recipientPreferencesFromSharedWith, selectAccountMode, serializeRecipientPreferences, sharedModeTransitionRevokesRecipients, showAccountModeAlternatives, validateAccountMode } from '../shared/account-mode-model.js';
-import { initAccountEmbeddedWidgets } from '../shared/account-embedded-widgets.js?v=1.2.310';
-import { initAccountSharedCredentials, initNewAccountSharedCredentials } from '../shared/account-shared-credentials.js?v=1.2.310';
+import { initAccountEmbeddedWidgets } from '../shared/account-embedded-widgets.js?v=1.2.311';
+import { initAccountSharedCredentials, initNewAccountSharedCredentials } from '../shared/account-shared-credentials.js?v=1.2.311';
 async function savePrivateAccount(...args) {
     let module;
     // Il modulo di salvataggio e' caricato solo al primo click. Deve quindi
     // partecipare esplicitamente al versionamento della release: senza query
     // il service worker/browser puo' riusare il controller della release
     // precedente e perdere una modifica successiva pur mostrando successo.
-    try { module = await import('./form-privato-save.js?v=1.2.310'); }
+    try { module = await import('./form-privato-save.js?v=1.2.311'); }
     catch {
         if (args[0]?.isActive?.()) {
             showToast(t('dyn_private_save_load_failed'), 'error');
@@ -820,90 +821,24 @@ function setupUI() {
     }
 
     // Close suggestions on outside click
-    document.addEventListener('click', (e) => {
-        if (!inviteInput?.contains(e.target) && !suggestions?.contains(e.target)) {
-            suggestions?.classList.add('hidden');
-        }
-    });
+    bindSuggestionDismissal();
 }
 
 function renderGuestsList() {
-    const list = document.getElementById('guests-list');
-    if (!list) return;
-    clearElement(list);
-
-    invitedEmails.forEach((email, idx) => {
-        const preference = preferenceForRecipient(recipientPreferences, email);
-        const push = createElement('input', {
-            type: 'checkbox', checked: preference.notifyPush,
-            onchange: event => recipientPreferences.set(email, {...preferenceForRecipient(recipientPreferences, email), notifyPush: event.target.checked})
-        });
-        const notifyEmail = createElement('input', {
-            type: 'checkbox', checked: preference.notifyEmail,
-            onchange: event => recipientPreferences.set(email, {...preferenceForRecipient(recipientPreferences, email), notifyEmail: event.target.checked})
-        });
-        const item = createElement('div', {
-            className: 'guest-item account-guest-item'
-        }, [
-            createElement('div', {className: 'account-guest-main'}, [
-                createElement('span', {className: 'account-guest-email', textContent: email}),
-                createElement('div', {className: 'account-guest-channels'}, [
-                    createElement('label', {className: 'account-guest-channel'}, [push, createElement('span', {textContent: t('deadline_personal_channel_push')})]),
-                    createElement('label', {className: 'account-guest-channel'}, [notifyEmail, createElement('span', {textContent: t('deadline_personal_channel_email')})])
-                ])
-            ]),
-            createElement('button', {
-                type: 'button',
-                className: 'material-symbols-outlined account-guest-remove notranslate',
-                textContent: 'delete',
-                onclick: () => {
-                    invitedEmails.splice(idx, 1);
-                    recipientPreferences.delete(email);
-                    renderGuestsList();
-                }
-            })
-        ]);
-        list.appendChild(item);
+    renderAccountGuests(invitedEmails, recipientPreferences, (email, index) => {
+        if (invitedEmails[index] !== email) return;
+        invitedEmails.splice(index, 1);
+        recipientPreferences.delete(email);
+        renderGuestsList();
     });
 }
 
 function renderSuggestions(list) {
-    const container = document.getElementById('rubrica-suggestions');
-    if (!container) return;
-    clearElement(container);
-    if (list.length === 0) {
-        container.appendChild(createElement('p', {
-            className: 'suggestion-empty',
-            textContent: myContacts.length === 0 ? t('empty_contacts') : 'Nessun contatto corrispondente'
-        }));
-        return;
-    }
-    list.forEach(c => {
-        const div = createElement('div', {
-            className: 'suggestion-item',
-            onclick: () => {
-                const email = c.email.toLowerCase();
-                if (!isOwnerRecipientEmail(email, ownerEmail) && !invitedEmails.includes(email)) {
-                    invitedEmails.push(email);
-                    recipientPreferences.set(email, preferenceForRecipient(null, email));
-                    renderGuestsList();
-                }
-                const input = document.getElementById('invite-email');
-                if (input) input.value = '';
-                container.classList.add('hidden');
-                if (input) input.focus();
-            }
-        }, [
-            createElement('p', {
-                className: 'suggestion-contact-name',
-                textContent: [c.nome, c.cognome].filter(Boolean).join(' ').trim() || c.email.split('@')[0]
-            }),
-            createElement('p', {
-                className: 'suggestion-contact-email',
-                textContent: c.email
-            })
-        ]);
-        container.appendChild(div);
+    renderAccountSuggestions(list, myContacts.length === 0 ? t('empty_contacts') : 'Nessun contatto corrispondente', email => {
+        if (isOwnerRecipientEmail(email, ownerEmail) || invitedEmails.includes(email)) return;
+        invitedEmails.push(email);
+        recipientPreferences.set(email, preferenceForRecipient(null, email));
+        renderGuestsList();
     });
 }
 

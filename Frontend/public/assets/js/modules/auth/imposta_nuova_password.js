@@ -1,15 +1,16 @@
+import { setupLanguageSelector } from './language-selector.js';
 /**
  * SET NEW PASSWORD MODULE (V4.1)
  * Gestione finale del reset password o cambio password interno.
  * Refactor: Rimozione innerHTML, uso dom-utils.js e migrazione sotto modules/auth/.
  */
 
-import { auth } from '../../firebase-config.js?v=1.2.310';
+import { auth } from '../../firebase-config.js?v=1.2.311';
 import { updatePassword, confirmPasswordReset, signOut, verifyPasswordResetCode } from "/assets/js/vendor/firebase-runtime.js";
-import { t, supportedLanguages, applyGlobalTranslations } from '../../translations.js';
+import { t, supportedLanguages } from '../../translations.js';
 import { createElement, setChildren, clearElement } from '../../dom-utils.js';
 import { showToast } from '../../ui-core-v129.js';
-import { db } from '../../firebase-config.js?v=1.2.310';
+import { db } from '../../firebase-config.js?v=1.2.311';
 import { doc, setDoc } from "/assets/js/vendor/firebase-runtime.js";
 import { ACCOUNT_PASSWORD_POLICY_VERSION, bindPasswordChecklist, evaluatePassword, firstPasswordPolicyError, generateSecurePassword } from '../core/password-policy.js';
 import { authSessionFence } from '../../auth-session-fence.js';
@@ -41,7 +42,7 @@ export async function initImpostaNuovaPassword() {
 
         // 3. SETUP 
         setupNewPasswordForm();
-        setupLanguageSelector();
+        setupLanguageSelector(supportedLanguages, code => localStorage.setItem('app_language', code));
         setupPasswordToggle();
         setupPasswordSuggestion();
         bindPasswordChecklist(
@@ -206,41 +207,3 @@ function setupCancelLogic() {
         window.location.href = (auth.currentUser && !isReset) ? 'impostazioni.html' : 'login.html';
     };
 }
-
-/**
- * Selettore Lingua
- */
-function setupLanguageSelector() {
-    const btn = document.getElementById('lang-toggle-btn');
-    const dropdown = document.getElementById('lang-dropdown');
-    if (!btn || !dropdown) return;
-
-    clearElement(dropdown);
-    supportedLanguages.forEach(lang => {
-        const opt = createElement('button', {
-            className: 'lang-option',
-            dataset: { code: lang.code },
-            onclick: () => {
-                const code = lang.code;
-                localStorage.setItem('app_language', code);
-                window.location.reload(); // Forza reload per coerenza globale
-            }
-        }, [
-            createElement('span', { className: 'flag', textContent: lang.flag }),
-            document.createTextNode(` ${lang.name}`)
-        ]);
-
-        const currentLang = localStorage.getItem('app_language') || 'it';
-        if (lang.code === currentLang) opt.classList.add('active');
-
-        dropdown.appendChild(opt);
-    });
-
-    btn.onclick = (e) => {
-        e.stopPropagation();
-        dropdown.classList.toggle('show');
-    };
-
-    document.addEventListener('click', () => dropdown.classList.remove('show'));
-}
-

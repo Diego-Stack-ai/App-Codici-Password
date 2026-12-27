@@ -5,17 +5,17 @@ import {navigateDocument, beginFrameLogout} from '../../frame-navigation.js';
  * Gestisce le impostazioni dell'utente, lingua, tema e vincoli di sicurezza.
  */
 
-import { auth, db } from '../../firebase-config.js?v=1.2.310';
+import { auth, db } from '../../firebase-config.js?v=1.2.311';
 import { signOut, onAuthStateChanged } from "/assets/js/vendor/firebase-runtime.js";
 import { doc, updateDoc } from "/assets/js/vendor/firebase-runtime.js";
 import { t, tf, getCurrentLanguage } from '../../translations.js';
 import { syncTimeoutWithFirestore } from '../../inactivity-timer.js';
-import { showToast, showConfirmModal, showInputModal } from '../../ui-core-v129.js';
+import { showToast, showConfirmModal } from '../../ui-core-v129.js';
 import { safeSetText, setChildren, createElement, clearElement } from '../../dom-utils.js';
 import { decrypt, ensureVaultKeyMaterial, clearSession, resetVault, isBiometricUnlockConfigured, changeMasterPassword } from '../core/security-manager.js';
 import { enrollTotp, unenrollTotp, getTotpEnrollment, revokeAllSessions } from '../core/mfa-manager.js';
 import { cacheCompanyAreaPreference, getSyncedCompanyAreaPreference } from '../shared/company-area-preference.js';
-import { clearPerformanceSamples, getPerformanceDiagnosticReport, isPerformanceDiagnosticsEnabled, setPerformanceDiagnosticsEnabled } from '../../performance-metrics.js';
+import { clearPerformanceSamples, getPerformanceDiagnosticReport, setPerformanceDiagnosticsEnabled } from '../../performance-metrics.js';
 import { runAppDiagnostics } from '../../app-diagnostics.js';
 import { getUserProfile, getUserSetting, listProfileWidgets } from '../data/vault-repository.js';
 import { setupPushSettings } from './push-settings-controller.js?push=20261022a';
@@ -27,7 +27,6 @@ import {COMPLETE_RECOVERY_ENABLED, COMPLETE_RECOVERY_PATH} from './complete-reco
 const portableArchiveModulePromise = import('./portable-archive-service.js');
 
 // [V8.0] FLAG AMBIENTE — automatico: true solo su localhost, false in produzione
-const DEV_MODE = location.hostname === 'localhost' || location.hostname === '127.0.0.1';
 
 let currentUserData = null;
 
@@ -36,7 +35,7 @@ let currentUserData = null;
  * Gestione preferenze globali.
  */
 export async function initImpostazioni(user) {
-    
+
     if (!user) return;
 
     await loadUserData(user);
@@ -64,13 +63,12 @@ export async function initImpostazioni(user) {
     await setupPushSettings(user);
     showPendingSecurityNotice();
 
-    
 }
 
 function setupSharedCredentials(user) {
     document.getElementById('btn-shared-credentials')?.addEventListener('click', async () => {
         try {
-            const {openSharedCredentialsSettings} = await import('./shared-credentials-controller.js?v=1.2.310');
+            const {openSharedCredentialsSettings} = await import('./shared-credentials-controller.js?v=1.2.311');
             await openSharedCredentialsSettings(user);
         } catch (error) {
             console.error('[SHARED CREDENTIALS] Apertura fallita.', error);
@@ -184,7 +182,7 @@ function setupCredentialHealth(user) {
             'Analisi locale delle credenziali in corso…', current
         );
         try {
-            const {inspectOwnerCredentialHealth} = await import('./credential-health-service.js?v=1.2.310');
+            const {inspectOwnerCredentialHealth} = await import('./credential-health-service.js?v=1.2.311');
             current.check();
             const report = await inspectOwnerCredentialHealth(user.uid, {signal: current.signal, isActive: current.active});
             current.check();
@@ -231,7 +229,7 @@ function setupVaultFormatCensus(user) {
             if (!vaultKeyMaterial) throw new Error('USER_CANCELLED');
             working = showBackupWorking(t('settings_census_working_title'), t('settings_census_working_text'), current);
             const [{runVaultFormatCensus}, {summarizeCensusReport}, {showVaultFormatCensusResults}] = await Promise.all([
-                import('./vault-format-census-service.js?v=1.2.310'),
+                import('./vault-format-census-service.js?v=1.2.311'),
                 import('./vault-format-census-model.js'),
                 import('./vault-format-census-dialog.js')
             ]);
@@ -369,7 +367,7 @@ function setupAccountFieldUsage(user) {
             'Controllo locale dei campi realmente compilati in corso…'
         );
         try {
-            const {inspectAccountFieldUsage} = await import('./account-field-usage-service.js?v=1.2.310');
+            const {inspectAccountFieldUsage} = await import('./account-field-usage-service.js?v=1.2.311');
             const report = await inspectAccountFieldUsage(user.uid);
             working.close();
             showAccountFieldUsage(report);
@@ -1286,7 +1284,7 @@ function setupSecurityToggles(data) {
         // La biometria è legata a questo dispositivo: la fonte di verità è la
         // credenziale locale, non una preferenza Firestore potenzialmente obsoleta.
         tFace.checked = isBiometricUnlockConfigured();
-        
+
         // Verifica supporto WebAuthn PRF asincrono
         const prfStatusEl = document.getElementById('prf-support-status');
         import('../core/webauthn-manager.js').then(manager => {
@@ -1303,7 +1301,7 @@ function setupSecurityToggles(data) {
                 }
             });
         });
-        
+
         tFace.addEventListener('change', async () => {
             const val = tFace.checked;
             try {
@@ -1462,7 +1460,6 @@ function initSettingsEvents(user) {
         });
     });
 
-
     document.getElementById('logout-btn-settings')?.addEventListener('click', async () => {
         const ok = await showConfirmModal(t('section_security') || 'Sicurezza', "Vuoi davvero uscire dall'account?", "Esci", "Annulla");
         if (ok) {
@@ -1508,7 +1505,6 @@ function initSettingsEvents(user) {
         }
     });
 }
-
 
 function setupThemeSelector() {
     const cur = localStorage.getItem('theme') || 'auto';

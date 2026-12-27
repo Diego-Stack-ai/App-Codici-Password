@@ -1,5 +1,5 @@
 import {confirmFrameAction} from '../core/vault-frame-client.js';
-import {db} from '../../firebase-config.js?v=1.2.310';
+import {db} from '../../firebase-config.js?v=1.2.311';
 import {doc, setDoc} from '/assets/js/vendor/firebase-runtime.js';
 import {clearElement, createElement, setChildren} from '../../dom-utils.js';
 import {showConfirmModal, showToast} from '../../ui-core-v129.js';
@@ -303,7 +303,9 @@ function render() {
         createElement('p', {className: 'vehicle-empty', textContent: t('deadline_vehicle_no_objects')}));
 }
 
-async function save() {
+let generation = 0;
+async function save(active) {
+    if (!active()) return;
     if (!currentRule() || !currentUser) return;
     const schedule = readRuleSchedule();
     workingObjects = usesVehicleCards() ? readWorkingVehicles() : readGenericParameters();
@@ -342,9 +344,12 @@ async function save() {
                 removed.push({id: item.id, referenceId: reference.id});
         }
         if (removed.length) await confirmFrameAction('permanent-delete', {source: savedSource, ruleId: savedRule.id, removed});
+        if (!active()) return;
+        if (navigator.onLine === false) throw Error(t('error_config_save'));
         if (currentUser?.uid !== savedUid || currentRule() !== savedRule || sourceDefinition.settingId !== savedSource) throw Error('FRAME_TARGET_CHANGED');
         await setDoc(doc(db, 'users', currentUser.uid, 'settings', sourceDefinition.settingId),
             {deadlineTypes: next.deadlineTypes}, {merge: true});
+        if (!active()) return;
         currentConfig = next;
         workingObjects = usesVehicleCards()
             ? deadlineRuleVehicleCards(currentRule(), vehicleProjectionConfig(), composerDefaults())
@@ -352,18 +357,23 @@ async function save() {
         render();
         showToast(t('success_config_saved'), 'success');
     } catch (error) {
+        if (!active()) return;
         console.error(error);
         showToast(error.message || t('error_config_save'), 'error');
     }
 }
 
 export async function initConfigurazioneAutomezzi(user) {
+    const version = ++generation;
+    const active = () => version === generation;
     if (!user) return;
     currentUser = user;
     const params = new URLSearchParams(window.location.search);
     currentSourceId = CONFIG_SOURCES[params.get('source')] ? params.get('source') : 'deadlineConfig';
     sourceDefinition = CONFIG_SOURCES[currentSourceId];
-    currentConfig = normalizeDeadlineConfig(await getUserSetting(user.uid, sourceDefinition.settingId) || {}, sourceDefinition.listFields);
+    const loaded = await getUserSetting(user.uid, sourceDefinition.settingId);
+    if (!active()) return;
+    currentConfig = normalizeDeadlineConfig(loaded || {}, sourceDefinition.listFields);
     const requestedRule = params.get('rule');
     ruleIndex = currentConfig.deadlineTypes.findIndex((item, index) => deadlineRuleRouteKey(item, index) === requestedRule);
     currentDomain = ruleIndex >= 0
@@ -371,7 +381,9 @@ export async function initConfigurazioneAutomezzi(user) {
         : 'contracts';
     sharedVehicleConfig = sourceDefinition.kind === 'vehicles' ? currentConfig : null;
     if (usesVehicleCards() && !sharedVehicleConfig) {
-        sharedVehicleConfig = normalizeDeadlineConfig(await getUserSetting(user.uid, 'deadlineConfig') || {}, LIST_FIELDS);
+        const shared = await getUserSetting(user.uid, 'deadlineConfig');
+        if (!active()) return;
+        sharedVehicleConfig = normalizeDeadlineConfig(shared || {}, LIST_FIELDS);
     }
     document.title = usesVehicleCards() ? t('vehicles_config_title')
         : currentSourceId === 'generalConfig' ? t('general_config_title')
@@ -387,14 +399,32 @@ export async function initConfigurazioneAutomezzi(user) {
         addButton.setAttribute('aria-label', addLabel);
         addButton.title = addLabel;
     }
-    addButton?.addEventListener('click', () => {
+    let pending = false;
+    if (addButton) addButton.disabled = false;
+    if (addButton) addButton.onclick = () => {
+        if (!active() || pending) return;
         workingObjects = usesVehicleCards() ? readWorkingVehicles() : readGenericParameters();
         workingObjects.push(usesVehicleCards()
             ? {id: nextId('vehicle'), model: '', plate: '', message: composerDefaults()}
             : {id: nextId('parameter'), name: '',
                 templateText: currentRule()?.templateText || currentRule()?.name || '', references: []});
         render();
-    });
-    document.getElementById('btn-save-vehicle-rule')?.addEventListener('click', save);
+    };
+    const button = document.getElementById('btn-save-vehicle-rule');
+    if (button) {
+        button.disabled = false;
+        button.onclick = async () => {
+            if (pending || !active()) return;
+            pending = true;
+            const controls = [...document.querySelectorAll('#vehicle-rule-editor :is(button,input,textarea,select):enabled')];
+            controls.forEach(control => { control.disabled = true; });
+            try {
+                await save(active);
+            } finally {
+                pending = false;
+                if (active()) controls.forEach(control => { control.disabled = false; });
+            }
+        };
+    }
     render();
 }

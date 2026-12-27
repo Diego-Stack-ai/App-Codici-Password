@@ -4,7 +4,7 @@
  * Refactor: Rimozione innerHTML, uso dom-utils.js e migrazione sotto modules/home/.
  */
 
-import { createElement, setChildren, clearElement } from '../../dom-utils.js';
+import { createElement, clearElement } from '../../dom-utils.js';
 import { getFooterReady } from '../../footer-state.js';
 import { t } from '../../translations.js';
 import { decrypt, ensureVaultKeyMaterial, isAutoUnlockActive, resetVault } from '../core/security-manager.js';
@@ -24,7 +24,7 @@ const SAFE_MODE = false;
  */
 
 // Stato Globale Modulo
-let currentUser = null;
+
 
 // 1. INIT FUNCTION (Single Orchestrator)
 export async function initHomePage(user) {
@@ -34,7 +34,7 @@ export async function initHomePage(user) {
     }
 
     
-    currentUser = user;
+
     const cachedCompanyAreaEnabled = getCachedCompanyAreaPreference(user.uid);
     applyCompanyAreaVisibility(cachedCompanyAreaEnabled);
 

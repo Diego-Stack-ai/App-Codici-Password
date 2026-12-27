@@ -1,3 +1,4 @@
+import { deadlineIsoDate } from './profile-model.js';
 export const PROFILE_DOCUMENT_DEADLINE_EXPERIMENT = 'prova-scadenze';
 export const PROFILE_DOCUMENT_EXPIRY_FIELD = 'document.expiry_date';
 
@@ -43,12 +44,7 @@ export function hasTraditionalProfileDocumentDeadlineReference(documentItem = {}
         && documentItem.expiryReference.experimentTag !== PROFILE_DOCUMENT_DEADLINE_EXPERIMENT);
 }
 
-function deadlineIsoDate(deadline = {}) {
-    const value = deadline.dueDate || deadline.date || '';
-    if (typeof value === 'string') return value.slice(0, 10);
-    if (typeof value?.toDate === 'function') return value.toDate().toISOString().slice(0, 10);
-    return '';
-}
+
 
 export function compatibleTraditionalDeadlines(documentItem = {}, deadlines = []) {
     const type = foldedText(normalizedProfileDocumentType(documentItem.type));

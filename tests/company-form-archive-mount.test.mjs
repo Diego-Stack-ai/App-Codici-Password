@@ -20,7 +20,8 @@ const service = strip(await readFile(new URL('settings/archive-account-service.j
 const formSave = strip(await readFile(new URL('azienda/form-azienda-save.js', modules), 'utf8'))
     .replace("await import('../settings/archive-account-service.js')",
         'await Promise.resolve({archiveAccount: globalThis.archiveAccount, archiveConfirmMessage: globalThis.archiveConfirmMessage})');
-const page = strip(await readFile(new URL('azienda/form_account_azienda.js', modules), 'utf8'))
+const guests = strip(await readFile(new URL('shared/account-guests.js', modules), 'utf8'));
+const page = guests + '\n' + strip(await readFile(new URL('azienda/form_account_azienda.js', modules), 'utf8'))
     .replace(/import\('\.\.\/shared\/account-embedded-widgets\.js\?v=[\d.]+'\)/, 'Promise.resolve({initAccountEmbeddedWidgets: globalThis.initAccountEmbeddedWidgets})')
     .replaceAll("import('./form-azienda-save.js')", 'Promise.resolve({saveAccount: globalThis.saveAccount, deleteAccount: globalThis.deleteAccount})');
 // M7-R7C-1: il servizio usa gli helper di ciclo/invito di `utils.js`, caricati nel

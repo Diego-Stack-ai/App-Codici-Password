@@ -1,3 +1,4 @@
+import { mapWithConcurrency } from './map-with-concurrency.js';
 import {decrypt, ensureVaultKeyMaterial} from '../core/security-manager.js';
 import {
     listCompanies, listCompanyAccounts, listCompanyAccountsConfirmed,
@@ -5,7 +6,7 @@ import {
 } from '../data/vault-repository.js';
 import {accountModeFromRecord, ACCOUNT_MODES} from '../shared/account-mode-model.js';
 import {analyzeCredentialHealth} from './credential-health-model.js';
-import {auth} from '../../firebase-config.js?v=1.2.310';
+import {auth} from '../../firebase-config.js?v=1.2.311';
 import {onAuthStateChanged} from '/assets/js/vendor/firebase-runtime.js';
 
 const CONFIRMED_READ_TIMEOUT_MS = 8_000;
@@ -43,20 +44,7 @@ function isCredentialRecord(record) {
         && mode !== ACCOUNT_MODES.MEMO_SHARED;
 }
 
-async function mapWithConcurrency(items, concurrency, worker) {
-    const results = new Array(items.length);
-    let cursor = 0;
-    const consume = async () => {
-        while (cursor < items.length) {
-            const index = cursor++;
-            results[index] = await worker(items[index], index);
-        }
-    };
-    await Promise.all(Array.from(
-        {length: Math.min(Math.max(1, concurrency), items.length)}, consume
-    ));
-    return results;
-}
+
 
 export async function inspectOwnerCredentialHealth(uid, {signal, isActive = () => true} = {}) {
     if (!uid) throw new Error('CREDENTIAL_HEALTH_UID_REQUIRED');

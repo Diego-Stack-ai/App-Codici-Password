@@ -9,18 +9,18 @@ import {navigateDocument} from '../../frame-navigation.js';
  * Refactor: Migrazione sotto modules/scadenze/ e standardizzazione import.
  */
 
-import { auth, db, storage } from '../../firebase-config.js?v=1.2.310';
+import { auth, db, storage } from '../../firebase-config.js?v=1.2.311';
 import { getFooterReady } from '../../footer-state.js';
 import { showConfirmModal, showToast } from '../../ui-core-v129.js';
-import { LOG } from '../../logger.js';
+import '../../logger.js';
 import { SwipeList } from '../../swipe-list-v6.js';
 import { updateDoc, deleteDoc, doc, onAuthStateChanged, runTransaction, serverTimestamp } from "/assets/js/vendor/firebase-runtime.js";
 import {deleteObject, ref} from "/assets/js/vendor/firebase-runtime.js";
 import { deadlineDate, deadlineBucket, deadlinePresentation } from './deadline-model.js';
 import { t } from '../../translations.js';
-import { initComponents } from '../../components-v129.js?v=1.2.310';
+import '../../components-v129.js';
 import { createElement, setChildren, clearElement } from '../../dom-utils.js';
-import { logError, formatDateToIT } from '../../utils.js';
+import { logError } from '../../utils.js';
 import {listDeadlines, listReceivedDeadlines} from '../data/vault-repository.js';
 
 let currentUser = null;
@@ -40,7 +40,6 @@ let deleteAbort = null;
 const listActive = () => currentUser?.uid && auth.currentUser?.uid === currentUser.uid
     && (!window.privateAuthGate || window.privateAuthGate.isReady());
 
-
 /**
  * SCADENZE MODULE (V5.0 ADAPTER)
  * Gestione della pagina scadenze (lista completa).
@@ -49,7 +48,7 @@ const listActive = () => currentUser?.uid && auth.currentUser?.uid === currentUs
  */
 
 export async function initScadenze(user) {
-    
+
     if (!user) return;
     stopDeadlineList?.();
     currentUser = user;
@@ -65,7 +64,6 @@ export async function initScadenze(user) {
 
     // Nota: initComponents() rimosso (gestito da main.js)
 
-    const searchBarContainer = document.getElementById('search-bar-container');
     const searchInput = document.getElementById('deadline-search');
     const filterChips = document.querySelectorAll('.filter-chip');
     const sortBtn = document.getElementById('sort-btn');
@@ -153,7 +151,6 @@ export async function initScadenze(user) {
     // FAB Button Setup
     setupFAB();
 
-    
 }
 
 // --- INTERNAL HELPER FUNCTIONS ---
@@ -427,7 +424,6 @@ function createScadenzaCard(scadenza) {
                 })
             ])
         ]),
-
 
     ]);
 

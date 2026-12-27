@@ -1,6 +1,6 @@
 import {confirmFrameAction} from '../core/vault-frame-client.js';
-import { auth, db } from '../../firebase-config.js?v=1.2.310';
-import { collection, deleteDoc, doc, setDoc } from "/assets/js/vendor/firebase-runtime.js";
+import { auth, db } from '../../firebase-config.js?v=1.2.311';
+import { deleteDoc, doc, setDoc } from "/assets/js/vendor/firebase-runtime.js";
 import { createElement, setChildren } from '../../dom-utils.js';
 import { showConfirmModal, showToast } from '../../ui-core-v129.js';
 import { encrypt, decrypt, ensureVaultKeyMaterial } from '../core/security-manager.js';
@@ -13,7 +13,6 @@ let widgets = [];
 let onChanged = null;
 
 const newId = prefix => `${prefix}-${crypto.randomUUID()}`;
-const widgetCollection = uid => collection(db, 'users', uid, 'profileWidgets');
 
 export async function initProfileWidgets(callbacks = {}) {
     onChanged = callbacks.onChanged || null;

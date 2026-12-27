@@ -8,7 +8,7 @@ import { canReadCachedAccount } from '../shared/cached-account-access.js';
  * - Condivisione estratta in: dettaglio-azienda-sharing.js
  */
 
-import { auth, db } from '../../firebase-config.js?v=1.2.310';
+import { auth, db } from '../../firebase-config.js?v=1.2.311';
 import { doc, updateDoc, increment, onAuthStateChanged } from "/assets/js/vendor/firebase-runtime.js";
 import { createElement, setChildren, clearElement, createSafeAccountIcon } from '../../dom-utils.js';
 import { showToast, showConfirmModal } from '../../ui-core-v129.js';
@@ -33,7 +33,7 @@ import {findSuspendedGuestInvite, getCompanyAccount, getCompanyAccountConfirmed}
 let currentUid = null;
 let currentId = null;
 let currentAziendaId = null;
-let originalData = null;
+
 let isReadOnly = false;
 let ownerId = null;
 let requireServerRefresh = false;
@@ -87,7 +87,7 @@ export async function initDettaglioAccountAzienda(user, options = {}) {
             options.signal?.removeEventListener('abort', mount.destroy);
             globalThis.removeEventListener?.('vault-session-locked', mount.destroy);
             globalThis.removeEventListener?.('pagehide', mount.destroy);
-            if (mounted === mount) { originalData = null; clearDetail(ownedDocument); }
+            if (mounted === mount) { clearDetail(ownedDocument); }
         }
     };
     mounted = mount;
@@ -249,7 +249,6 @@ async function loadAccount(mount = mounted) {
         }
 
         if (!active()) return;
-        originalData = loaded;
         mount.loaded = true;
         const actionActive = () => active() && mount.loaded;
         const confirm = (...args) => {
@@ -289,8 +288,12 @@ async function loadAccount(mount = mounted) {
         await loadAttachments();
         if (!active()) return;
         const widgetContext = {compactView: true, uid: loadViewerId, context: 'company', accountId, companyId, readOnly: isReadOnly, active: actionActive, signal};
-        for (const [path, initializer] of [['account-shared-credentials', 'initAccountSharedCredentials'], ['account-embedded-widgets', 'initAccountEmbeddedWidgets']]) {
-            import(`../shared/${path}.js?v=1.2.310`).then(async module => {
+        const widgetModules = [
+            [() => import('../shared/account-shared-credentials.js?v=1.2.311'), 'initAccountSharedCredentials'],
+            [() => import('../shared/account-embedded-widgets.js?v=1.2.311'), 'initAccountEmbeddedWidgets']
+        ];
+        for (const [loadWidget, initializer] of widgetModules) {
+            loadWidget().then(async module => {
                 if (!active()) return;
                 const controller = await module[initializer](widgetContext);
                 if (!active()) controller?.destroy();
@@ -518,7 +521,6 @@ function setupActions(active, fileInputs = new Set()) {
         };
     });
 }
-
 
 function setupReadOnlyUI() {
     // Hide Actions

@@ -1,10 +1,11 @@
+import { setupLanguageSelector } from './language-selector.js';
 /**
  * REGISTRATION MODULE (V4.1)
  * Gestisce la creazione di utenze e i relativi feedback di sistema.
  * Refactor: Rimozione innerHTML, uso dom-utils.js e migrazione sotto modules/auth/.
  */
 
-import { register, resendVerificationEmail } from '../../auth.js';
+import { register } from '../../auth.js';
 import { LOG } from '../../logger.js';
 import { t, supportedLanguages, applyGlobalTranslations } from '../../translations.js';
 import { createElement, setChildren, clearElement } from '../../dom-utils.js';
@@ -32,7 +33,7 @@ export async function initRegistrati() {
 
         // 3. SETUP FUNZIONALITÀ
         setupRegisterForm();
-        setupLanguageSelector();
+        setupLanguageSelector(supportedLanguages, code => setLanguagePreference(code, { explicit: true }));
         setupPasswordToggle();
         setupPasswordSuggestion();
         bindPasswordChecklist(
@@ -117,8 +118,6 @@ function setupRegisterForm() {
         ]);
         document.body.classList.add('is-auth-progress');
 
-
-
         try {
             LOG("[REGISTER] Creating account...");
             const success = await register(nome, cognome, email, password, resolveLanguage());
@@ -158,43 +157,6 @@ function setupRegisterForm() {
 }
 
 /**
- * Selettore Lingua
- */
-function setupLanguageSelector() {
-    const btn = document.getElementById('lang-toggle-btn');
-    const dropdown = document.getElementById('lang-dropdown');
-    if (!btn || !dropdown) return;
-
-    clearElement(dropdown);
-    supportedLanguages.forEach(lang => {
-        const opt = createElement('button', {
-            className: 'lang-option',
-            dataset: { code: lang.code },
-            onclick: () => {
-                const code = lang.code;
-                setLanguagePreference(code, { explicit: true });
-                window.location.reload(); // Forza reload per coerenza globale
-            }
-        }, [
-            createElement('span', { className: 'flag', textContent: lang.flag }),
-            document.createTextNode(` ${lang.name}`)
-        ]);
-
-        const currentLang = localStorage.getItem('app_language') || 'it';
-        if (lang.code === currentLang) opt.classList.add('active');
-
-        dropdown.appendChild(opt);
-    });
-
-    btn.onclick = (e) => {
-        e.stopPropagation();
-        dropdown.classList.toggle('show');
-    };
-
-    document.addEventListener('click', () => dropdown.classList.remove('show'));
-}
-
-/**
  * Toggle Password
  */
 function setupPasswordToggle() {
@@ -216,4 +178,3 @@ function setupPasswordToggle() {
         input.classList.remove('base-shield');
     };
 }
-

@@ -1,4 +1,4 @@
-import { createElement, setChildren, safeSetText } from './dom-utils.js';
+import { createElement, setChildren } from './dom-utils.js';
 import { t } from './translations.js';
 import { generateSecurePassword, bindPasswordChecklist } from './modules/core/password-policy.js';
 

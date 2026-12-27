@@ -7,7 +7,7 @@ import {confirmFrameAction} from '../core/vault-frame-client.js';
  * Init: initAttachmentModule(ctx)
  */
 
-import { db, storage } from '../../firebase-config.js?v=1.2.310';
+import { db, storage } from '../../firebase-config.js?v=1.2.311';
 import {decideAttachmentContent} from '../shared/attachment-content-policy.mjs';
 import { doc, collection, deleteDoc } from "/assets/js/vendor/firebase-runtime.js";
 import { ref, deleteObject } from "/assets/js/vendor/firebase-runtime.js";
@@ -15,11 +15,7 @@ import { createElement, setChildren, clearElement } from '../../dom-utils.js';
 import { showToast, showConfirmModal } from '../../ui-core-v129.js';
 import { t } from '../../translations.js';
 import { logError } from '../../utils.js';
-import {
-    MAX_ATTACHMENT_BYTES, createStorageObjectName, decryptAttachmentBytes, encryptAttachmentFile,
-    openDecryptedAttachment, openExternalUrl, resolveAccountAttachmentMime, unwrapAttachmentFileKey,
-    validateAccountAttachmentFile
-} from '../shared/attachment-security.js';
+import { MAX_ATTACHMENT_BYTES, decryptAttachmentBytes, encryptAttachmentFile, openDecryptedAttachment, openExternalUrl, resolveAccountAttachmentMime, unwrapAttachmentFileKey, validateAccountAttachmentFile } from '../shared/attachment-security.js';
 import { ensureVaultKeyMaterial } from '../core/security-manager.js';
 import { listCompanyAccountAttachments } from '../data/vault-repository.js';
 import {

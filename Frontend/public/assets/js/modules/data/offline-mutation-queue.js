@@ -1,4 +1,3 @@
-const DB_VERSION = 1;
 const STORE = 'encryptedOperations';
 const LEASE_STORE = 'queueLeases';
 const encoder = new TextEncoder();
