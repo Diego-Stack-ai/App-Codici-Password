@@ -98,6 +98,7 @@ function securityFixture(overrides = {}) {
     let authObserver;
     const saves = [];
     const context = vm.createContext({
+        ONLINE_VAULT_ENABLED: false,
         vaultFrameClient: {isChild: () => false, onClear() {}},
         window: {addEventListener() {}}, localStorage: storage(), auth,
         onAuthStateChanged: (_auth, callback) => { authObserver = callback; },
@@ -127,7 +128,7 @@ function freshBiometricFixture(overrides = {}) {
         fixtureVerify: async () => true,
         ...overrides
     });
-    f.run("verifyMasterPassword = fixtureVerify; isNewVault = async () => false; resolveVaultKey = async () => 'fixture-master'; _vaultKeyMaterial = 'fixture-cached';");
+    f.run("loadWebAuthn = async () => ({getPrfOutput, deriveHkdfKey, decryptVaultSecret}); verifyMasterPassword = fixtureVerify; isNewVault = async () => false; resolveVaultKey = async () => 'fixture-master'; _vaultKeyMaterial = 'fixture-cached';");
     f.context.localStorage.setItem(f.run("getStorageKey('uid-a')"), JSON.stringify({version: 2,
         credentialId: 'fixture-id', prfSalt: 'fixture-salt', hkdfSalt: 'fixture-hkdf',
         encryptedVaultKey: 'fixture-ciphertext', iv: 'fixture-iv'}));

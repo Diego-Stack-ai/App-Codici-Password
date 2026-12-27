@@ -1,5 +1,5 @@
 import {evaluatePassword} from "./password-policy.js";
-import {normalize256,normalizeSecretKey} from './vault-secret-key.js';
+import {normalize256,normalizeSecretKey} from './vault-code-format.js';
 const encoder = new TextEncoder();
 function base64(bytes) {
     return btoa(String.fromCharCode(...bytes));

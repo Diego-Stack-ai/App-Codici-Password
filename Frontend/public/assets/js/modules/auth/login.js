@@ -30,6 +30,19 @@ export async function initLogin() {
         setupEmailVerificationGate();
 
         // 3. CHECK AUTH STATE (Redirect se già loggato)
+        const reason = new URLSearchParams(window.location.search).get('reauth');
+        if (['sessions-revoked','sessions-unconfirmed'].includes(reason)) {
+            const form = document.getElementById('login-form');
+            if (form && !document.getElementById('revocation-result')) {
+                const message = document.createElement('p');
+                message.id = 'revocation-result';
+                message.setAttribute('role','status');
+                message.textContent = reason === 'sessions-revoked'
+                    ? 'Sessione terminata. Accedi di nuovo per continuare.'
+                    : 'Revoca non confermata. Accedi di nuovo e verifica le altre postazioni.';
+                form.before(message);
+            }
+        }
         checkAuthState(); // Importato da auth.js
 
         // 4. SETUP FUNZIONALITÀ PAGINA

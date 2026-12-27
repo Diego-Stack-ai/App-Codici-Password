@@ -1,5 +1,6 @@
+import {readSessionOrPurge} from './vault-session-read.js';
 import {onlineOnly} from './online-only.mjs';
-import {purgeLocalVaultMaterial,readSessionOrPurge} from '../../local-vault-material.js';
+import {purgeLocalVaultMaterial} from '../../local-vault-material.js';
 import {resumeGuard} from './vault-resume.js';
 import {emitFrameDiagnostic} from '../../frame-navigation.js';
 import {createProductionFrameAdmission} from './vault-frame-admission.js';

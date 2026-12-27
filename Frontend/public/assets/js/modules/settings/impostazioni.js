@@ -1520,9 +1520,9 @@ function initSettingsEvents(user) {
         try { clearSession({notifyFrame:false}); } catch {}
         try {
             const {logoutWithCleanup} = await import('../../logout-session.js');
-            await logoutWithCleanup(() => signOut(auth), target);
+            await logoutWithCleanup(async () => await signOut(auth), target);
         } catch {
-            try { await signOut(auth); } finally { navigateDocument(target, true); }
+            navigateDocument('/login.html?reauth=sessions-unconfirmed', true);
         }
     });
 }
