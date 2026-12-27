@@ -32,6 +32,7 @@ const sliceFunction = (source, name) => {
 };
 
 const usageModel = strip(await read('assets/js/modules/settings/account-field-usage-model.js'));
+const concurrency = strip(await read('assets/js/modules/settings/map-with-concurrency.js'));
 const usageService = strip(await read('assets/js/modules/settings/account-field-usage-service.js'));
 const settingsSource = await read('assets/js/modules/settings/impostazioni.js');
 const contactExportSource = await read('assets/js/modules/shared/contact-export-model.js');
@@ -73,7 +74,7 @@ function usageFixture({online = true, confirmed, cached, failConfirmed = false} 
             return confirmed.widgets || [];
         }
     }));
-    vm.runInContext(`${usageModel}\n${usageService}\nglobalThis.inspectAccountFieldUsage = inspectAccountFieldUsage;`, context);
+    vm.runInContext(`${concurrency}\n${usageModel}\n${usageService}\nglobalThis.inspectAccountFieldUsage = inspectAccountFieldUsage;`, context);
     return {context, calls, inspect: () => context.inspectAccountFieldUsage('owner')};
 }
 

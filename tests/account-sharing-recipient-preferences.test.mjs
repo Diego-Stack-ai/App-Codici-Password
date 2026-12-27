@@ -31,7 +31,8 @@ test('le preferenze Push ed Email sopravvivono a caricamento e serializzazione',
 test('i form usano controlli per destinatario e non checkbox globali', async () => {
     for (const file of ['privato/form_account_privato.js', 'azienda/form_account_azienda.js']) {
         const source = await readFile(new URL(file, modules), 'utf8');
-        assert.match(source, /account-guest-channels/);
+        assert.match(source, /renderAccountGuests\(invitedEmails, recipientPreferences/);
+        assert.match(await readFile(new URL('shared/account-guests.js', modules), 'utf8'), /account-guest-channels/);
         assert.match(source, /serializeRecipientPreferences\(recipientPreferences, invitedEmails\)/);
         assert.match(source, /filterRecipientContacts\(/);
     }

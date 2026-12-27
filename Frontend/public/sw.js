@@ -1,5 +1,5 @@
-const CACHE_NAME = 'codex-shell-v1.2.310';
-const APP_CACHE_PREFIX = 'codex-';
+const CACHE_NAME = 'codex-shell-v1.2.311';
+const APP_CACHE_PREFIX = 'codex-shell-v';
 
 importScripts('./offline-assets.js');
 
@@ -14,14 +14,32 @@ const NAVIGATION_ALIASES = new Map([
 ]);
 
 self.addEventListener('install', (event) => {
-    self.skipWaiting();
     event.waitUntil((async () => {
         const cache = await caches.open(CACHE_NAME);
-        await Promise.all(APP_SHELL.map(async (asset) => {
-            const response = await fetch(asset, { cache: 'reload' });
-            if (!response.ok) throw new Error(`Risorsa offline non disponibile: ${asset}`);
-            await cache.put(asset, response);
-        }));
+        if (!APP_SHELL.length) throw new Error('Manifest offline vuoto');
+        async function download(request) {
+            const response = await fetch(request, { cache: 'reload' });
+            if (!response.ok || response.redirected) throw new Error(`Risorsa offline non disponibile: ${request}`);
+            await cache.put(request, response.clone());
+        }
+        try {
+            for (let i = 0; i < APP_SHELL.length; i += 8) {
+                const results = await Promise.all(APP_SHELL.slice(i, i + 8).map(async asset => {
+                    try {
+                        await download(asset);
+                        return null;
+                    } catch (error) {
+                        return {error};
+                    }
+                }));
+                const failure = results.find(Boolean);
+                if (failure) throw failure.error;
+            }
+        } catch (error) {
+            await caches.delete(CACHE_NAME);
+            throw error;
+        }
+        await self.skipWaiting();
     })());
 });
 
@@ -35,18 +53,9 @@ self.addEventListener('activate', (event) => {
     })());
 });
 
-async function fetchAndCache(request) {
-    const response = await fetch(request);
-    if (response.ok) {
-        const cache = await caches.open(CACHE_NAME);
-        await cache.put(request, response.clone());
-    }
-    return response;
-}
-
 async function navigationFallback(request) {
     const cache = await caches.open(CACHE_NAME);
-    const exact = await cache.match(request) || await cache.match(new URL(request.url).pathname.slice(1));
+    const exact = await cache.match(new URL(request.url).pathname.slice(1));
     if (exact) return exact;
 
     const url = new URL(request.url);
@@ -66,7 +75,7 @@ self.addEventListener('fetch', (event) => {
     // HTML e alias Hosting: sempre rete prima; offline usa la pagina canonica.
     if (request.mode === 'navigate' &&
         (APP_SHELL_PATHS.has(url.pathname) || NAVIGATION_ALIASES.has(url.pathname))) {
-        event.respondWith(fetchAndCache(request).catch(() => navigationFallback(request)));
+        event.respondWith(fetch(request).catch(() => navigationFallback(request)));
         return;
     }
 
@@ -74,21 +83,19 @@ self.addEventListener('fetch', (event) => {
     // Evita di conservare accidentalmente future risposte private same-origin.
     if (!APP_SHELL_PATHS.has(url.pathname)) return;
 
-    // Codice e stili: rete prima, fallback solo sulla stessa URL completa.
-    // Non usiamo ignoreSearch: una query diversa identifica una release diversa.
-    if (url.pathname.endsWith('.js') || url.pathname.endsWith('.css')) {
-        event.respondWith(fetchAndCache(request).catch(async () => {
-            return (await caches.match(request)) ||
-                (await caches.match(url.pathname.slice(1))) || Response.error();
+    // Codice e stili usano la copia canonica della cache attiva.
+    if (url.pathname.endsWith('.js') || url.pathname.endsWith('.mjs') || url.pathname.endsWith('.css')) {
+        event.respondWith(fetch(request).catch(async () => {
+            const cache = await caches.open(CACHE_NAME);
+            return (await cache.match(url.pathname.slice(1))) || Response.error();
         }));
         return;
     }
 
-    // Immagini e manifest: cache prima con aggiornamento in background.
+    // La cache installata rimane immutabile fino alla prossima attivazione.
     event.respondWith((async () => {
-        const cached = await caches.match(request) || await caches.match(url.pathname.slice(1));
-        const network = fetchAndCache(request).catch(() => null);
-        return cached || (await network) || Response.error();
+        const cache = await caches.open(CACHE_NAME);
+        return (await cache.match(url.pathname.slice(1))) || fetch(request);
     })());
 });
 

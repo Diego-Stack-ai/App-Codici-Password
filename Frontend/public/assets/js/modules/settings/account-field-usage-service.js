@@ -1,3 +1,4 @@
+import { mapWithConcurrency } from './map-with-concurrency.js';
 import {decrypt, ensureVaultKeyMaterial} from '../core/security-manager.js';
 import {isEncryptedValue} from '../core/crypto-utils.js';
 import {normalizeBankingAccounts} from '../shared/banking-model.js';
@@ -53,20 +54,7 @@ function combineStates(states) {
     return false;
 }
 
-async function mapWithConcurrency(items, concurrency, worker) {
-    const results = new Array(items.length);
-    let cursor = 0;
-    const consume = async () => {
-        while (cursor < items.length) {
-            const index = cursor++;
-            results[index] = await worker(items[index], index);
-        }
-    };
-    await Promise.all(Array.from(
-        {length: Math.min(Math.max(1, concurrency), items.length)}, consume
-    ));
-    return results;
-}
+
 
 async function accountStates(account, area, vaultKeyMaterial) {
     const encrypted = account._encrypted !== false;

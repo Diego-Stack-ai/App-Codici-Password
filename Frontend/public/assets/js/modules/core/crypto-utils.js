@@ -9,8 +9,6 @@ const FIELD_V2_ITERATIONS = 600000;
 const FIELD_V2_PREFIX = 'CPFE2.';
 export const VERIFIER_ITERATIONS = 600000;
 
-const toHex = (buffer) => Array.from(new Uint8Array(buffer)).map(b => b.toString(16).padStart(2, '0')).join('');
-
 const bufferToBase64 = (buffer) => {
     let binary = '';
     const bytes = new Uint8Array(buffer);

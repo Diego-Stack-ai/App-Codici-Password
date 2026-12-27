@@ -80,7 +80,7 @@ function normalizedDeadlineText(value) {
     return String(value || '').trim().toLocaleLowerCase('it');
 }
 
-function deadlineIsoDate(deadline = {}) {
+export function deadlineIsoDate(deadline = {}) {
     const value = deadline.dueDate || deadline.date || '';
     if (typeof value === 'string') return value.slice(0, 10);
     if (typeof value?.toDate === 'function') return value.toDate().toISOString().slice(0, 10);

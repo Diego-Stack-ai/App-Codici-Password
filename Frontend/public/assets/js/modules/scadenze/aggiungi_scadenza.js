@@ -4,12 +4,12 @@
  * Refactor: Rimozione innerHTML, uso dom-utils.js e migrazione sotto modules/scadenze/.
  */
 
-import { auth } from '../../firebase-config.js?v=1.2.310';
+import { auth } from '../../firebase-config.js?v=1.2.311';
 import { getFooterReady } from '../../footer-state.js';
 import { navigateDocument } from '../../frame-navigation.js';
 import { navigateBack } from '../../components-v129.js';
 import { LOG } from '../../logger.js';
-import { onAuthStateChanged } from "/assets/js/vendor/firebase-runtime.js";
+import "/assets/js/vendor/firebase-runtime.js";
 
 import { createElement, setChildren, clearElement } from '../../dom-utils.js';
 import { showConfirmModal, showToast } from '../../ui-core-v129.js';
@@ -590,7 +590,7 @@ function selectValuePreservingCustomOption(select, value, dataset = {}) {
  */
 
 export async function initAggiungiScadenza(user) {
-    
+
     if (!user) return;
     currentUser = user;
     profileDocumentLinkDraft = null;
@@ -802,7 +802,6 @@ export async function initAggiungiScadenza(user) {
     initDatePickerV5('dueDate');
     restoreDeadlineEditorAfterRecipientManagement();
 
-    
 }
 function setMode(mode) {
     currentMode = mode;
@@ -816,7 +815,6 @@ function setMode(mode) {
 function updateAttachmentsUI() {
     const placeholder = document.getElementById('attachments-placeholder-new');
     const linkDiv = document.getElementById('attachments-link-edit');
-    const btnManage = document.getElementById('btn-manage-attachments');
 
     if (editingScadenzaId) {
         placeholder?.classList.add('hidden');
@@ -827,7 +825,6 @@ function updateAttachmentsUI() {
         linkDiv?.classList.add('hidden');
     }
 }
-
 
 let isSubmitting = false;
 
@@ -964,9 +961,6 @@ function setupSaveLogic() {
  * SISTEMA ALLEGATI (V4.1)
  * Gestione Modali, Picker e Render
  */
-async function showSuccessModal() {
-    window.location.href = 'scadenze.html';
-}
 
 async function loadScadenzaForEdit(id) {
     try {
@@ -1022,7 +1016,6 @@ async function loadScadenzaForEdit(id) {
         const freq = currentDeadlineRule?.frequency ?? data.notif_frequency ?? data.freq ?? '7';
         if (iFreq) iFreq.value = freq;
 
-
         recipientController.setRecipients(deadlineRecipientsFromRecord(data));
 
         const testoEmailSelect = document.getElementById('testo_email_select');
@@ -1035,7 +1028,7 @@ async function loadScadenzaForEdit(id) {
             document.getElementById('linked-document-date-help')?.classList.remove('hidden');
             let sourceDraft = null;
             try {
-                const {loadLinkedDocumentDeadlineDraft} = await import('../privato/profile-document-deadline-link.js?v=1.2.310');
+                const {loadLinkedDocumentDeadlineDraft} = await import('../privato/profile-document-deadline-link.js?v=1.2.311');
                 sourceDraft = await loadLinkedDocumentDeadlineDraft(currentUser.uid, linkedSourceRef.id);
             } catch (error) {
                 console.warn('[TRACE] Documento sorgente non disponibile per il riepilogo:', error?.message || error);

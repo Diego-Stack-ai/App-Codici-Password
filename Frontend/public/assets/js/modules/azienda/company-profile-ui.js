@@ -1,21 +1,21 @@
 import {frameMediaLifetime} from '../core/vault-frame-client.js';
 async function manageLinkedAccount(action, context, reload) {
     try {
-        const management = await import('../shared/profile-account-management.js?v=1.2.310');
+        const management = await import('../shared/profile-account-management.js?v=1.2.311');
         await management[action](context, reload);
     } catch { showToast(t('company_accounts_load_error'), 'error'); }
 }
-import { auth, db } from '../../firebase-config.js?v=1.2.310';
+import { auth, db } from '../../firebase-config.js?v=1.2.311';
 import { onAuthStateChanged } from '/assets/js/vendor/firebase-runtime.js';
-import { doc, runTransaction, deleteField, updateDoc } from '/assets/js/vendor/firebase-runtime.js';
+import { doc, updateDoc } from '/assets/js/vendor/firebase-runtime.js';
 import { createElement, setChildren } from '../../dom-utils.js';
-import { showToast, showConfirmModal } from '../../ui-core-v129.js';
+import { showToast } from '../../ui-core-v129.js';
 import { ensureVaultKeyMaterial } from '../core/security-manager.js';
 import { decryptRequiredValue } from '../core/crypto-utils.js';
 import { getPrivateAccount, getCompanyAccount, getPrivateAccountConfirmed, getCompanyAccountConfirmed, listPrivateAccounts, listCompanies, listCompanyAccounts } from '../data/vault-repository.js';
 import { showProfileAccountPicker } from '../privato/profilo-modal.js';
 import { profileAccountUrl } from '../privato/profile-model.js';
-import { companyProfileContacts, companyProfileDraft, findCompanyProfileContact, companyContactLinkPatch, companyAccountReferences } from './company-profile-model.js';
+import { companyProfileContacts, companyProfileDraft } from './company-profile-model.js';
 import { renderQRCode } from '../shared/qr_code_utils.js';
 import { t } from '../../translations.js';
 
@@ -219,7 +219,7 @@ export function initCompanyProfile(data, companyId, {buildVCard, reload, openQRZ
         const lifetime = frameMediaLifetime({signal: new AbortController().signal, requireUnlocked: false});
         const value = buildVCard({...data, qrConfig: config});
         const isCurrent = () => lifetime.valid() && ownerUid && auth.currentUser?.uid === ownerUid && qr.isConnected && opener?.isConnected;
-        return import('../shared/contact-export.js?v=1.2.310').then(module => {
+        return import('../shared/contact-export.js?v=1.2.311').then(module => {
             if (isCurrent()) return module.openContactExport({value, holder: {company: true, companyName: data.ragioneSociale},
                 mode, opener, isCurrent, signal: lifetime.signal, target: {scope: 'company-vcard', companyId}});
         }).catch(() => {if (isCurrent()) showToast(t('contact_export_failed'), 'error');}).finally(() => lifetime.dispose());

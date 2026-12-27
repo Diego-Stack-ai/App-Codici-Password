@@ -1,11 +1,12 @@
-import { auth, db } from '../../firebase-config.js?v=1.2.310';
-import { collection, doc, runTransaction, deleteField, Timestamp } from "/assets/js/vendor/firebase-runtime.js";
+import { auth, db } from '../../firebase-config.js?v=1.2.311';
+import { doc, runTransaction, deleteField, Timestamp } from "/assets/js/vendor/firebase-runtime.js";
 import { showConfirmModal, showToast } from '../../ui-core-v129.js';
 import { decrypt, ensureVaultKeyMaterial } from '../core/security-manager.js';
 import { decryptRequiredValue } from '../core/crypto-utils.js';
 import { showProfileAccountPicker } from './profilo-modal.js';
 import {listPrivateAccounts, listCompanies, listCompanyAccounts, getPrivateAccount, getCompanyAccount, getPrivateAccountConfirmed, getCompanyAccountConfirmed} from '../data/vault-repository.js';
 import {
+    deadlineIsoDate,
     buildProfileAccountLinkDraft,
     buildProfileDocumentDeadlineDraft,
     isDefinitiveProfileDocumentDeadlineReference,
@@ -114,12 +115,7 @@ async function connectContactAccount(contact, syncData, contactType) {
     }
 }
 
-function deadlineIsoDate(deadline = {}) {
-    const value = deadline.dueDate || deadline.date || '';
-    if (typeof value === 'string') return value.slice(0, 10);
-    if (typeof value?.toDate === 'function') return value.toDate().toISOString().slice(0, 10);
-    return '';
-}
+
 
 export async function createDeadlineFromDocument(documentItem, syncData, profile = {}, {
     openWhenCurrent = true
@@ -259,7 +255,7 @@ export async function createDeadlineFromDocument(documentItem, syncData, profile
 
     await syncData?.();
     if (auth.currentUser?.uid !== user.uid) return {action: 'cancelled-account-changed'};
-    const {buildLinkedDocumentDeadlineDraft} = await import('./profile-document-deadline-link.js?v=1.2.310');
+    const {buildLinkedDocumentDeadlineDraft} = await import('./profile-document-deadline-link.js?v=1.2.311');
     const draft = await buildLinkedDocumentDeadlineDraft(user.uid, documentItem, profile);
     if (auth.currentUser?.uid !== user.uid) return {action: 'cancelled-account-changed'};
     sessionStorage.setItem('profile-deadline-link-draft', JSON.stringify({...draft, ownerUid: user.uid}));

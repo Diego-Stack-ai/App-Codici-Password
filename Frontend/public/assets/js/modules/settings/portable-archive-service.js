@@ -1,5 +1,5 @@
 import {confirmFrameAction} from '../core/vault-frame-client.js';
-import {auth, storage} from '../../firebase-config.js?v=1.2.310';
+import {auth, storage} from '../../firebase-config.js?v=1.2.311';
 import {getBytes, ref} from '/assets/js/vendor/firebase-runtime.js';
 import {decryptRequiredValue, isEncryptedValue} from '../core/crypto-utils.js';
 import {
@@ -11,10 +11,7 @@ import {
     createBoundedPortableSink, createPortableArchiveWriter, createPortableHeader, PORTABLE_ARCHIVE_LIMITS
 } from './portable-archive-stream.js';
 import {buildPortableViewerHtml} from './portable-archive-viewer.js';
-import {
-    createPortableCapacityGuard, PORTABLE_ATTACHMENT_LIMITS, portableRecordKey,
-    reconcilePortableAttachmentInventory
-} from './portable-archive-inventory.js';
+import { createPortableCapacityGuard, portableRecordKey, reconcilePortableAttachmentInventory } from './portable-archive-inventory.js';
 import {iteratePortableProjectionEntries} from './portable-archive-projections.js';
 
 const MAX_SINGLE_ATTACHMENT_DOWNLOAD = MAX_ATTACHMENT_BYTES + 1024;

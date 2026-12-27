@@ -47,8 +47,10 @@ test('the deadline hub loads profile documents and keeps keyboard navigation acc
   assert.match(source, /profile_deadline_card_open/);
   assert.match(source, /auth\.currentUser\?\.uid === uid/);
   assert.match(source, /normalizeProfileDateInputValue/);
+  const rules = main.search(/path\.includes\((['"])regole_scadenze\1\)/);
+  const generic = main.search(/path\.includes\((['"])scadenze\1\)/);
   assert.ok(
-    main.indexOf("path.includes('regole_scadenze')") < main.indexOf("path.includes('scadenze')"),
+    rules >= 0 && generic >= 0 && rules < generic,
     'the specialized deadline-rules route must be resolved before the generic deadlines route'
   );
   assert.doesNotMatch(source, /profile_deadline_card_open_previous|pilotDeadlineReference\?\.deadlineId/);

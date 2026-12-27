@@ -141,7 +141,7 @@ test('T-23: nel runtime del client non esiste alcuna cancellazione degli archivi
     assert.deepEqual(cacheDeleters, ['sw.js'], 'solo il service worker cancella cache');
     assert.match(swSource, /name\.startsWith\(APP_CACHE_PREFIX\) && name !== CACHE_NAME/,
         'la cancellazione è limitata alle cache di shell proprie e non correnti');
-    assert.match(swSource, /const APP_CACHE_PREFIX = 'codex-'/);
+    assert.match(swSource, /const APP_CACHE_PREFIX = 'codex-shell-v'/);
 });
 
 // ── 3. Cache Storage: che cosa il service worker conserva davvero ───────────
@@ -218,20 +218,21 @@ test('T-23: il service worker conserva solo la shell stessa-origine, mai rispost
     assert.equal(fetchEvent(f, {url: 'https://appcodici-password.web.app.evil.example/home_page.html',
         mode: 'navigate'}), null, 'un host che imita il dominio non è la stessa origine');
     assert.deepEqual(f.put, [], 'a questo punto nulla è stato messo in cache');
-    // Risorsa di shell: rete prima, poi cache.
+    // La rete non deve modificare la cache della versione già installata.
     await fetchEvent(f, {url: 'https://appcodici-password.web.app/assets/js/modules/privato/profilo-ui.js'});
-    assert.deepEqual(f.put.map(entry => entry.key),
-        ['https://appcodici-password.web.app/assets/js/modules/privato/profilo-ui.js']);
-    assert.equal(f.put[0].response.ok, true);
+    assert.deepEqual(f.put, []);
+    let installation;
+    f.listeners.get('install')({waitUntil: promise => { installation = promise; }});
+    await installation;
+    assert.deepEqual(f.put.map(entry => entry.key).sort(), ['assets/js/modules/privato/profilo-ui.js', 'home_page.html']);
+    assert.ok(f.put.every(entry => entry.response.ok));
 });
 
-test('T-23: le chiavi della cache conservano la query string, ma solo per la shell', async () => {
+test('T-23: la cache della shell esclude le query anche nelle navigazioni', async () => {
     const f = serviceWorkerFixture(['home_page.html']);
     const navigation = {url: 'https://appcodici-password.web.app/home_page.html?id=account-1', mode: 'navigate'};
     await fetchEvent(f, navigation);
-    assert.deepEqual(f.put.map(entry => entry.key),
-        ['https://appcodici-password.web.app/home_page.html?id=account-1'],
-        'la chiave di cache conserva la query: il nome dell’Account resta nel dispositivo, non il suo contenuto');
+    assert.deepEqual(f.put, [], 'la query con identificativo account non deve essere memorizzata');
     // L'attivazione cancella solo le cache di shell proprie e non correnti.
     let activation = null;
     f.listeners.get('activate')({waitUntil: promise => { activation = promise; }});

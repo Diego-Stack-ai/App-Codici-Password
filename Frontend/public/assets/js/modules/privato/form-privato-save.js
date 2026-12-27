@@ -3,7 +3,7 @@ import {confirmFrameAction, vaultFrameClient} from '../core/vault-frame-client.j
 import { listOwnedAccountInvitesConfirmed, getPrivateAccountConfirmed } from '../data/vault-repository.js';
 import { findProfileAccountItem, patchProfileAccountItem, profileAccountReferences } from '../privato/profile-model.js';
 import { prepareCompanyProfileLink, promptCompanyProfilePasswordChoice } from '../azienda/company-profile-link.js';
-import { auth, db } from '../../firebase-config.js?v=1.2.310';
+import { auth, db } from '../../firebase-config.js?v=1.2.311';
 import { LOG } from '../../logger.js';
 import { collection, deleteField, doc, increment, runTransaction } from '/assets/js/vendor/firebase-runtime.js';
 import { showAlertModal, showToast } from '../../ui-core-v129.js';
@@ -195,7 +195,6 @@ export async function savePrivateAccount({
             return;
         }
     }
-    
 
     // Gestione Array UI / Contatti Selezionati
     let emailsToInvite = [];
@@ -330,7 +329,7 @@ export async function savePrivateAccount({
             if (frameVersion !== null && frameVersion !== frameRecordVersion(oldData)) throw Error('FRAME_TARGET_CHANGED');
             const companyLink = profileContactLinkDraft?.sourceCompanyId ? await prepareCompanyProfileLink(transaction, { uid: currentUid, draft: profileContactLinkDraft, targetId, targetCompanyId: '', oldData, data, isEditing, baseRevision, passwordChoice: companyPasswordChoice }) : null;
             let linkedContact = null;
-            const contactCollection = profileContactLinkDraft?.contactType === 'phone' ? 'contactPhones' : 'contactEmails';
+
             if (profileContactLinkDraft?.profileContactId && !profileContactLinkDraft.sourceCompanyId) {
                 if (profileContactLinkDraft.ownerUid !== currentUid || auth.currentUser?.uid !== currentUid || Boolean(profileContactLinkDraft.companyId) || !['email', 'phone', 'utility', 'document'].includes(profileContactLinkDraft.contactType)) throw new Error('Collegamento non valido per questa sessione.');
                 const email = findProfileAccountItem(profileUserSnap?.data(), profileContactLinkDraft);

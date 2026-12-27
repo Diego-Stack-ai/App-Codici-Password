@@ -7,9 +7,6 @@
 // Su blocco, scadenza, abort o schema inatteso fallisce chiuso, senza coda vuota, senza scritture
 // o invii e senza lasciare connessioni aperte.
 const fail = code => Object.assign(new Error(code), {code});
-const requestValue = request => new Promise((resolve, reject) => {
-    request.onsuccess = () => resolve(request.result); request.onerror = () => reject(request.error);
-});
 
 export async function upgradeOfflineQueueSchema({uid, indexedDb = globalThis.indexedDB, signal, isActive = () => true, timeoutMs = 10000, mode = 'create'} = {}) {
     if (typeof uid !== 'string' || !uid || !indexedDb || !['create', 'abort'].includes(mode) ||

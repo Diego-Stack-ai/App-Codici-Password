@@ -1,3 +1,4 @@
+import { setupLanguageSelector } from './language-selector.js';
 /**
  * RESET PASSWORD MODULE (V4.1)
  * Gestisce l'invio delle istruzioni di recupero credenziali.
@@ -6,7 +7,7 @@
 
 import { resetPassword } from '../../auth.js';
 import { LOG } from '../../logger.js';
-import { t, supportedLanguages, applyGlobalTranslations } from '../../translations.js';
+import { t, supportedLanguages } from '../../translations.js';
 import { createElement, setChildren, clearElement } from '../../dom-utils.js';
 import { showToast } from '../../ui-core-v129.js';
 
@@ -21,7 +22,7 @@ export async function initResetPassword() {
 
         // 3. SETUP 
         setupResetForm();
-        setupLanguageSelector();
+        setupLanguageSelector(supportedLanguages, code => localStorage.setItem('app_language', code));
 
         
     } catch (err) {
@@ -95,41 +96,3 @@ function setupResetForm() {
         }
     });
 }
-
-/**
- * Selettore Lingua
- */
-function setupLanguageSelector() {
-    const btn = document.getElementById('lang-toggle-btn');
-    const dropdown = document.getElementById('lang-dropdown');
-    if (!btn || !dropdown) return;
-
-    clearElement(dropdown);
-    supportedLanguages.forEach(lang => {
-        const opt = createElement('button', {
-            className: 'lang-option',
-            dataset: { code: lang.code },
-            onclick: () => {
-                const code = lang.code;
-                localStorage.setItem('app_language', code);
-                window.location.reload(); // Forza reload per coerenza globale
-            }
-        }, [
-            createElement('span', { className: 'flag', textContent: lang.flag }),
-            document.createTextNode(` ${lang.name}`)
-        ]);
-
-        const currentLang = localStorage.getItem('app_language') || 'it';
-        if (lang.code === currentLang) opt.classList.add('active');
-
-        dropdown.appendChild(opt);
-    });
-
-    btn.onclick = (e) => {
-        e.stopPropagation();
-        dropdown.classList.toggle('show');
-    };
-
-    document.addEventListener('click', () => dropdown.classList.remove('show'));
-}
-

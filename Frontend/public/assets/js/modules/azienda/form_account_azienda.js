@@ -1,3 +1,4 @@
+import { bindSuggestionDismissal, renderAccountGuests, renderAccountSuggestions } from '../shared/account-guests.js';
 import {normalizeEditableBankingAccounts, hasRealBankingData} from '../shared/banking-model.js';
 import { findProfileAccountItem } from '../privato/profile-model.js';
 import { loadCompanyProfileContact } from '../azienda/company-profile-link.js';
@@ -8,14 +9,14 @@ import { loadCompanyProfileContact } from '../azienda/company-profile-link.js';
  * - Save/Delete estratto in: form-azienda-save.js
  */
 
-import { db } from '../../firebase-config.js?v=1.2.310';
-import { doc, collection } from "/assets/js/vendor/firebase-runtime.js";
+import '../../firebase-config.js?v=1.2.311';
+import "/assets/js/vendor/firebase-runtime.js";
 import { createElement, setChildren, clearElement } from '../../dom-utils.js';
 import { showConfirmModal, showToast } from '../../ui-core-v129.js';
 import { t } from '../../translations.js';
-import { renderBankAccounts } from '../shared/banking-renderer.js?v=1.2.310';
+import { renderBankAccounts } from '../shared/banking-renderer.js?v=1.2.311';
 import { logError } from '../../utils.js';
-import { decrypt, ensureVaultKeyMaterial } from '../core/security-manager.js';
+import { ensureVaultKeyMaterial } from '../core/security-manager.js';
 async function saveAccount(...args) {
     let module;
     try { module = await import('./form-azienda-save.js'); }
@@ -44,7 +45,7 @@ import { getCompanyAccount, getUserProfile, listContacts } from '../data/vault-r
 import { prepareProfileEmailAccountValues } from '../privato/profile-model.js';
 import { decryptRequiredValue } from '../core/crypto-utils.js';
 import { ACCOUNT_MODES, ACCOUNT_MODE_VIEWS, accountModeFromFlagId, accountModeFromFlags, accountModeFromRecord, filterRecipientContacts, getAccountModeFlags, isOwnerRecipientEmail, normalizeAccountModeView, normalizeRecipientEmail, preferenceForRecipient, recipientPreferencesFromSharedWith, selectAccountMode, serializeRecipientPreferences, sharedModeTransitionRevokesRecipients, showAccountModeAlternatives, validateAccountMode } from '../shared/account-mode-model.js';
-import { initAccountSharedCredentials, initNewAccountSharedCredentials } from '../shared/account-shared-credentials.js?v=1.2.310';
+import { initAccountSharedCredentials, initNewAccountSharedCredentials } from '../shared/account-shared-credentials.js?v=1.2.311';
 import { DECRYPT_FAILURE_MESSAGE, createAccountLoadContext, isAccountSaveAllowed } from '../shared/credential-decrypt-guard.js';
 
 // --- STATE ---
@@ -215,7 +216,7 @@ export async function initFormAccountAzienda(user) {
             accountId: currentDocId, editable: true
         });
         if (mount !== mountEpoch) return;
-        const { initAccountEmbeddedWidgets } = await import('../shared/account-embedded-widgets.js?v=1.2.310');
+        const { initAccountEmbeddedWidgets } = await import('../shared/account-embedded-widgets.js?v=1.2.311');
         if (mount !== mountEpoch) return;
         accountWidgetController = await initAccountEmbeddedWidgets({
             isBankSaved: bankId => savedBankIds.has(bankId),
@@ -590,13 +591,7 @@ function setupUI() {
     });
 
     // Close suggestions on outside click
-    document.addEventListener('click', (e) => {
-        const inviteInput = document.getElementById('invite-email');
-        const suggestions = document.getElementById('rubrica-suggestions');
-        if (!inviteInput?.contains(e.target) && !suggestions?.contains(e.target)) {
-            suggestions?.classList.add('hidden');
-        }
-    });
+    bindSuggestionDismissal();
 
     // Banking
     const flagBanking = document.getElementById('flag-banking');
@@ -679,82 +674,20 @@ function setupUI() {
 }
 
 function renderGuestsList() {
-    const list = document.getElementById('guests-list');
-    if (!list) return;
-    clearElement(list);
-
-    invitedEmails.forEach((email, idx) => {
-        const preference = preferenceForRecipient(recipientPreferences, email);
-        const push = createElement('input', {
-            type: 'checkbox', checked: preference.notifyPush,
-            onchange: event => recipientPreferences.set(email, {...preferenceForRecipient(recipientPreferences, email), notifyPush: event.target.checked})
-        });
-        const notifyEmail = createElement('input', {
-            type: 'checkbox', checked: preference.notifyEmail,
-            onchange: event => recipientPreferences.set(email, {...preferenceForRecipient(recipientPreferences, email), notifyEmail: event.target.checked})
-        });
-        const item = createElement('div', {
-            className: 'guest-item account-guest-item'
-        }, [
-            createElement('div', {className: 'account-guest-main'}, [
-                createElement('span', {className: 'account-guest-email', textContent: email}),
-                createElement('div', {className: 'account-guest-channels'}, [
-                    createElement('label', {className: 'account-guest-channel'}, [push, createElement('span', {textContent: t('deadline_personal_channel_push')})]),
-                    createElement('label', {className: 'account-guest-channel'}, [notifyEmail, createElement('span', {textContent: t('deadline_personal_channel_email')})])
-                ])
-            ]),
-            createElement('button', {
-                type: 'button',
-                className: 'material-symbols-outlined account-guest-remove notranslate',
-                textContent: 'delete',
-                onclick: () => {
-                    invitedEmails.splice(idx, 1);
-                    recipientPreferences.delete(email);
-                    renderGuestsList();
-                }
-            })
-        ]);
-        list.appendChild(item);
+    renderAccountGuests(invitedEmails, recipientPreferences, (email, index) => {
+        if (invitedEmails[index] !== email) return;
+        invitedEmails.splice(index, 1);
+        recipientPreferences.delete(email);
+        renderGuestsList();
     });
 }
 
 function renderSuggestions(list) {
-    const container = document.getElementById('rubrica-suggestions');
-    if (!container) return;
-    clearElement(container);
-    if (list.length === 0) {
-        container.appendChild(createElement('p', {
-            className: 'suggestion-empty',
-            textContent: myContacts.length === 0 ? t('empty_contacts') : 'Nessun contatto corrispondente'
-        }));
-        return;
-    }
-    list.forEach(c => {
-        const div = createElement('div', {
-            className: 'suggestion-item',
-            onclick: () => {
-                const email = c.email.toLowerCase();
-                if (!isOwnerRecipientEmail(email, ownerEmail) && !invitedEmails.includes(email)) {
-                    invitedEmails.push(email);
-                    recipientPreferences.set(email, preferenceForRecipient(null, email));
-                    renderGuestsList();
-                }
-                const input = document.getElementById('invite-email');
-                if (input) input.value = '';
-                container.classList.add('hidden');
-                if (input) input.focus();
-            }
-        }, [
-            createElement('p', {
-                className: 'suggestion-contact-name',
-                textContent: [c.nome, c.cognome].filter(Boolean).join(' ').trim() || c.email.split('@')[0]
-            }),
-            createElement('p', {
-                className: 'suggestion-contact-email',
-                textContent: c.email
-            })
-        ]);
-        container.appendChild(div);
+    renderAccountSuggestions(list, myContacts.length === 0 ? t('empty_contacts') : 'Nessun contatto corrispondente', email => {
+        if (isOwnerRecipientEmail(email, ownerEmail) || invitedEmails.includes(email)) return;
+        invitedEmails.push(email);
+        recipientPreferences.set(email, preferenceForRecipient(null, email));
+        renderGuestsList();
     });
 }
 
@@ -810,11 +743,7 @@ function setupImageUploader() {
 }
 
 
-async function removeIban(idx) {
-    if (!await showConfirmModal(t('confirm_delete_title'), t('confirm_remove_account') || "Rimuovere conto?")) return;
-    bankAccounts.splice(idx, 1);
-    rerender();
-}
+
 
 function toggleLoading(show) {
     const overlay = document.getElementById('loading-overlay');

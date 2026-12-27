@@ -5,7 +5,7 @@ import { canReadCachedAccount } from '../shared/cached-account-access.js';
  * Visualizzazione dettagli, gestione banking e condivisioni.
  */
 
-import { auth, db } from '../../firebase-config.js?v=1.2.310';
+import { auth, db } from '../../firebase-config.js?v=1.2.311';
 import { LOG } from '../../logger.js';
 import { doc, updateDoc, increment, onAuthStateChanged } from "/assets/js/vendor/firebase-runtime.js";
 import { createElement, setChildren, clearElement, createSafeAccountIcon } from '../../dom-utils.js';
@@ -34,7 +34,7 @@ let requestedId = null;
 let loadVersion = 0;
 let ownerId = null;
 let isReadOnly = false;
-let accountData = null;
+
 let requireServerRefresh = false;
 let mounted = null;
 
@@ -77,7 +77,7 @@ export async function initDettaglioAccountPrivato(user, options = {}) {
     const params = new URLSearchParams(window.location.search);
     requestedId = params.get('id');
     currentId = null;
-    accountData = null;
+
     const attachmentButton = document.getElementById('btn-add-attachment');
     if (attachmentButton) {
         attachmentButton.onclick = null;
@@ -120,7 +120,7 @@ export async function initDettaglioAccountPrivato(user, options = {}) {
             options.signal?.removeEventListener('abort', mount.destroy);
             globalThis.removeEventListener?.('vault-session-locked', mount.destroy);
             globalThis.removeEventListener?.('pagehide', mount.destroy);
-            if (mounted === mount) { accountData = null; currentId = null; clearPrivateDetail(ownedView); document.title = 'Dettaglio'; }
+            if (mounted === mount) { currentId = null; clearPrivateDetail(ownedView); document.title = 'Dettaglio'; }
         }
     };
     mounted = mount;
@@ -171,7 +171,7 @@ async function loadAccount(mount = mounted) {
     const version = ++mount.version;
     loadVersion++;
     mount.loaded = false;
-    accountData = null;
+
     clearPrivateDetail();
     mount.banners.clear();
     const attachmentButton = document.getElementById('btn-add-attachment');
@@ -277,7 +277,6 @@ async function loadAccount(mount = mounted) {
         }
 
         if (!active()) return;
-        accountData = loaded;
         currentId = resolvedId;
         mount.loaded = true;
         const reload = ({serverConfirmed = false} = {}) => {
@@ -322,9 +321,9 @@ async function loadAccount(mount = mounted) {
             const controller = await module[name](widgetContext);
             if (!active()) controller?.destroy();
         };
-        import('../shared/account-shared-credentials.js?v=1.2.310').then(module => initWidget(module, 'initAccountSharedCredentials'))
+        import('../shared/account-shared-credentials.js?v=1.2.311').then(module => initWidget(module, 'initAccountSharedCredentials'))
             .catch(error => { if (active()) logError('SharedCredentials', error); });
-        import('../shared/account-embedded-widgets.js?v=1.2.310').then(module => initWidget(module, 'initAccountEmbeddedWidgets'))
+        import('../shared/account-embedded-widgets.js?v=1.2.311').then(module => initWidget(module, 'initAccountEmbeddedWidgets'))
             .catch(error => { if (active()) logError('AccountWidgets', error); });
         setupActions(actionActive);
         if (readOnly) mount.banners.add(setupReadOnlyUI());

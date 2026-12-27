@@ -10,7 +10,7 @@ import { prepareCompanyProfileLink, promptCompanyProfilePasswordChoice } from '.
  * Entry: saveAccount(ctx), deleteAccount(ctx)
  */
 
-import { auth, db } from '../../firebase-config.js?v=1.2.310';
+import { auth, db } from '../../firebase-config.js?v=1.2.311';
 import { LOG } from '../../logger.js';
 import {
     doc, collection, runTransaction, deleteField
@@ -208,7 +208,7 @@ export async function saveAccount({ bankAccounts, invitedEmails, invitePreferenc
             const oldData = accountSnap?.exists() ? accountSnap.data() : null;
             if (frameVersion !== null && frameVersion !== frameRecordVersion(oldData)) throw Error('FRAME_TARGET_CHANGED');
             const companyLink = profileContactLinkDraft?.sourceCompanyId ? await prepareCompanyProfileLink(transaction, { uid: currentUid, draft: profileContactLinkDraft, targetId, targetCompanyId: currentAziendaId, oldData, data, isEditing, baseUpdatedAt, passwordChoice: companyPasswordChoice }) : null;
-            const contactCollection = profileContactLinkDraft?.contactType === 'phone' ? 'contactPhones' : 'contactEmails';
+
             let linkedContact = null;
             if (profileContactLinkDraft && !profileContactLinkDraft.sourceCompanyId) {
                 const draft = profileContactLinkDraft;

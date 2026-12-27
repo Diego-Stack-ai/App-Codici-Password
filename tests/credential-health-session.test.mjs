@@ -2,13 +2,14 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import {readFile} from 'node:fs/promises';
+import {mapWithConcurrency} from '../Frontend/public/assets/js/modules/settings/map-with-concurrency.js';
 const source = (await readFile(new URL('../Frontend/public/assets/js/modules/settings/credential-health-service.js', import.meta.url), 'utf8'))
     .replace(/^import[\s\S]*?;\r?\n/gm, '').replace(/^export /gm, '');
 const gate = () => { let resolve; return {promise: new Promise(done => { resolve = done; }), resolve}; };
 function fixture() {
     const auth = {currentUser: {uid: 'A'}}, events = new EventTarget(), observers = new Set();
     const records = [{id: 'same', password: 'encrypted', nomeAccount: 'Private'}];
-    const context = vm.createContext({auth, navigator: {onLine: false}, setTimeout, clearTimeout,
+    const context = vm.createContext({mapWithConcurrency,auth, navigator: {onLine: false}, setTimeout, clearTimeout,
         addEventListener: events.addEventListener.bind(events), removeEventListener: events.removeEventListener.bind(events),
         onAuthStateChanged: (_auth, callback) => { observers.add(callback); return () => observers.delete(callback); },
         ensureVaultKeyMaterial: async () => 'synthetic-key', decrypt: async () => 'synthetic-clear',

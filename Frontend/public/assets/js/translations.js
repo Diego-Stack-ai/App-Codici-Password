@@ -144,7 +144,8 @@ function translateElement(element) {
     if (element.dataset.t) {
         if (!_sourceText.has(element)) _sourceText.set(element, element.textContent);
         const translated = t(element.dataset.t);
-        element.textContent = translated === element.dataset.t ? _sourceText.get(element) : translated;
+        const text = translated === element.dataset.t ? _sourceText.get(element) : translated;
+        if (element.textContent !== text || element.childElementCount) element.textContent = text;
     }
     for (const [attribute, datasetKey] of TRANSLATED_ATTRIBUTES) {
         const key = element.dataset[datasetKey];
@@ -156,7 +157,8 @@ function translateElement(element) {
         }
         if (!originals.has(attribute)) originals.set(attribute, element.getAttribute(attribute) || '');
         const translated = t(key);
-        element.setAttribute(attribute, translated === key ? originals.get(attribute) : translated);
+        const value = translated === key ? originals.get(attribute) : translated;
+        if (element.getAttribute(attribute) !== value) element.setAttribute(attribute, value);
     }
 }
 

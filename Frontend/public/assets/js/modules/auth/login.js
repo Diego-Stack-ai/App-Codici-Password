@@ -1,3 +1,4 @@
+import { setupLanguageSelector } from './language-selector.js';
 /**
  * LOGIN MODULE (V4.1)
  * Gestisce l'autenticazione e l'interfaccia della pagina di accesso.
@@ -7,11 +8,11 @@
 import {
     login, completeTotpLogin, checkAuthState, logout,
     resendVerificationEmail, refreshEmailVerification
-} from '../../auth.js?v=1.2.310';
-import { initComponents } from '../../components-v129.js?v=1.2.310';
-import { t, supportedLanguages, applyGlobalTranslations } from '../../translations.js';
+} from '../../auth.js?v=1.2.311';
+import '../../components-v129.js';
+import { t, supportedLanguages } from '../../translations.js';
 import { createElement, setChildren, clearElement } from '../../dom-utils.js';
-import { showToast, showAlertModal } from '../../ui-core-v129.js?v=1.2.310';
+import { showToast, showAlertModal } from '../../ui-core-v129.js';
 import { openInitialLanguageDialog, rememberUserLanguage, setLanguagePreference } from '../settings/first-configuration.js';
 import {COMPLETE_RECOVERY_ENABLED, COMPLETE_RECOVERY_LOGIN_PATH, COMPLETE_RECOVERY_PATH, hasCompleteRecoveryIntent} from '../../app-env.js';
 
@@ -26,15 +27,6 @@ export async function initLogin() {
 
     try {
         await openInitialLanguageDialog({ required: false });
-        // 1. AppState di base (Local Scope o Global se necessario per compatibilità)
-        let savedLang = 'it';
-        try { savedLang = localStorage.getItem('app_language') || 'it'; } catch (e) { }
-
-        // window.AppState legacy support (se altri moduli lo usano)
-        // 2. INIZIALIZZAZIONE COMPONENTI UI
-        // initComponents() è già stato chiamato da main.js, ma per sicurezza su auth pages:
-        // (Nota: main.js salta setupPasswordToggles su auth pages, quindi qui dobbiamo attivarli specificamente per il login)
-
         setupEmailVerificationGate();
 
         // 3. CHECK AUTH STATE (Redirect se già loggato)
@@ -44,7 +36,7 @@ export async function initLogin() {
         setupLoginForm();
         if (COMPLETE_RECOVERY_ENABLED) document.getElementById('login-form')?.appendChild(createElement('a', {
             href: COMPLETE_RECOVERY_LOGIN_PATH, textContent: t('recovery_entry')}));
-        setupLanguageSelector();
+        setupLanguageSelector(supportedLanguages, code => setLanguagePreference(code, { explicit: true }));
         setupPasswordToggle(); // Funzione locale definita sotto
 
         
@@ -92,43 +84,6 @@ function setupEmailVerificationGate() {
         window.location.replace(hasCompleteRecoveryIntent(window.location) ? COMPLETE_RECOVERY_LOGIN_PATH : 'login.html');
     });
 
-}
-
-/**
- * Selettore Lingua Flottante
- */
-function setupLanguageSelector() {
-    const btn = document.getElementById('lang-toggle-btn');
-    const dropdown = document.getElementById('lang-dropdown');
-    if (!btn || !dropdown) return;
-
-    clearElement(dropdown);
-    supportedLanguages.forEach(lang => {
-        const opt = createElement('button', {
-            className: 'lang-option',
-            dataset: { code: lang.code },
-            onclick: () => {
-                const code = lang.code;
-                setLanguagePreference(code, { explicit: true });
-                window.location.reload(); // Forza reload per coerenza globale
-            }
-        }, [
-            createElement('span', { className: 'flag', textContent: lang.flag }),
-            document.createTextNode(` ${lang.name}`)
-        ]);
-
-        const currentLang = localStorage.getItem('app_language') || 'it';
-        if (lang.code === currentLang) opt.classList.add('active');
-
-        dropdown.appendChild(opt);
-    });
-
-    btn.onclick = (e) => {
-        e.stopPropagation();
-        dropdown.classList.toggle('show');
-    };
-
-    document.addEventListener('click', () => dropdown.classList.remove('show'));
 }
 
 /**

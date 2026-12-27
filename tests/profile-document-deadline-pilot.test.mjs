@@ -14,7 +14,7 @@ const {
   profileDocumentNumber,
   profileDocumentPilotDeadlineId,
   profileDocumentPilotTitle
-} = await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`);
+} = await import('data:text/javascript;base64,' + Buffer.from(source.replace('./profile-model.js', 'data:text/javascript;base64,' + Buffer.from(profileSource).toString('base64'))).toString('base64'));
 
 const documentFixture = {id: 'document-synthetic-1', type: 'Passaporto', expiry_date: '2035-04-12'};
 
