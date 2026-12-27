@@ -11,7 +11,7 @@ const tick = () => new Promise(resolve => setImmediate(resolve));
 
 function harness(authTime) {
     let emit, unsubscribed = 0, revoked = 0;
-    const stop = watchSessionRevocation({uid: 'synthetic'}, {
+    const stop = watchSessionRevocation(auth.currentUser, {
         subscribe: (_uid, next) => {emit = next; return () => {unsubscribed++;};},
         readAuthTime: async () => authTime,
         onRevoked: () => {revoked++;}
@@ -46,7 +46,7 @@ test('una revoca precedente al login non disconnette la sessione nuova', async (
 test('la revoca arrivata prima dell’orario di login viene valutata appena questo è noto', async () => {
     let resolveTime;
     let emit, revoked = 0;
-    watchSessionRevocation({uid: 'synthetic'}, {subscribe: (_uid, next) => {emit = next; return () => {};},
+    watchSessionRevocation(auth.currentUser, {subscribe: (_uid, next) => {emit = next; return () => {};},
         readAuthTime: () => new Promise(resolve => {resolveTime = resolve;}), onRevoked: () => {revoked++;}});
     emit({exists: () => true, data: () => ({validAfterSeconds: 2000})});
     assert.equal(revoked, 0);
@@ -76,4 +76,15 @@ test('una revoca tardiva non disconnette una nuova sessione, anche con lo stesso
             assert.equal(h.unsubscribed, 1);
         }
     } finally { auth.currentUser = original; }
+});
+
+test('un caricamento tardivo del modulo ignora una identità sostituita con lo stesso uid', () => {
+    const stale = {uid:auth.currentUser.uid};
+    let subscriptions = 0;
+    watchSessionRevocation(stale, {
+        subscribe: () => {subscriptions++; return () => {};},
+        readAuthTime: async () => 1,
+        onRevoked: () => assert.fail('logout inatteso')
+    });
+    assert.equal(subscriptions, 0);
 });

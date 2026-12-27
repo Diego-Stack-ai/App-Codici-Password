@@ -16,9 +16,9 @@ export function watchSessionRevocation(user, {
     onRevoked = current => import('./logout-session.js').then(({logoutWithCleanup}) =>
         current() && logoutWithCleanup(() => signOut(auth), '/login.html?reauth=sessions-revoked'))
 } = {}) {
-    if (!user?.uid || auth.currentUser?.uid !== user.uid) return () => {};
-    const session = auth.currentUser;
-    const current = () => auth.currentUser === session && session.uid === user.uid;
+    if (!user?.uid || auth.currentUser !== user) return () => {};
+    const session = user;
+    const current = () => auth.currentUser === session;
     let stopped = false, authTime = null, validAfter = null, unsubscribe = () => {};
     const stop = () => {
         if (stopped) return;
