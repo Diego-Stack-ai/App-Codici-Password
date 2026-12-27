@@ -5,7 +5,7 @@ import {navigateDocument, beginFrameLogout} from '../../frame-navigation.js';
  * Gestisce le impostazioni dell'utente, lingua, tema e vincoli di sicurezza.
  */
 
-import { auth, db } from '../../firebase-config.js?v=1.2.311';
+import { auth, db } from '../../firebase-config.js?v=1.2.312';
 import { signOut, onAuthStateChanged } from "/assets/js/vendor/firebase-runtime.js";
 import { doc, updateDoc } from "/assets/js/vendor/firebase-runtime.js";
 import { t, tf, getCurrentLanguage } from '../../translations.js';
@@ -68,7 +68,7 @@ export async function initImpostazioni(user) {
 function setupSharedCredentials(user) {
     document.getElementById('btn-shared-credentials')?.addEventListener('click', async () => {
         try {
-            const {openSharedCredentialsSettings} = await import('./shared-credentials-controller.js?v=1.2.311');
+            const {openSharedCredentialsSettings} = await import('./shared-credentials-controller.js?v=1.2.312');
             await openSharedCredentialsSettings(user);
         } catch (error) {
             console.error('[SHARED CREDENTIALS] Apertura fallita.', error);
@@ -182,7 +182,7 @@ function setupCredentialHealth(user) {
             'Analisi locale delle credenziali in corso…', current
         );
         try {
-            const {inspectOwnerCredentialHealth} = await import('./credential-health-service.js?v=1.2.311');
+            const {inspectOwnerCredentialHealth} = await import('./credential-health-service.js?v=1.2.312');
             current.check();
             const report = await inspectOwnerCredentialHealth(user.uid, {signal: current.signal, isActive: current.active});
             current.check();
@@ -229,7 +229,7 @@ function setupVaultFormatCensus(user) {
             if (!vaultKeyMaterial) throw new Error('USER_CANCELLED');
             working = showBackupWorking(t('settings_census_working_title'), t('settings_census_working_text'), current);
             const [{runVaultFormatCensus}, {summarizeCensusReport}, {showVaultFormatCensusResults}] = await Promise.all([
-                import('./vault-format-census-service.js?v=1.2.311'),
+                import('./vault-format-census-service.js?v=1.2.312'),
                 import('./vault-format-census-model.js'),
                 import('./vault-format-census-dialog.js')
             ]);
@@ -367,7 +367,7 @@ function setupAccountFieldUsage(user) {
             'Controllo locale dei campi realmente compilati in corso…'
         );
         try {
-            const {inspectAccountFieldUsage} = await import('./account-field-usage-service.js?v=1.2.311');
+            const {inspectAccountFieldUsage} = await import('./account-field-usage-service.js?v=1.2.312');
             const report = await inspectAccountFieldUsage(user.uid);
             working.close();
             showAccountFieldUsage(report);

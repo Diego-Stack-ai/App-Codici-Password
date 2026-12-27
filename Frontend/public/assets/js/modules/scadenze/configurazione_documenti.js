@@ -6,7 +6,7 @@ import {confirmFrameRemoval} from '../core/vault-frame-client.js';
  * Refactor: Rimozione innerHTML, uso dom-utils.js e migrazione sotto modules/scadenze/.
  */
 
-import { db } from '../../firebase-config.js?v=1.2.311';
+import { db } from '../../firebase-config.js?v=1.2.312';
 import { LOG } from '../../logger.js';
 import { doc, setDoc } from "/assets/js/vendor/firebase-runtime.js";
 import { createElement, clearElement } from '../../dom-utils.js';

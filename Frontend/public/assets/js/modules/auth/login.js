@@ -8,7 +8,7 @@ import { setupLanguageSelector } from './language-selector.js';
 import {
     login, completeTotpLogin, checkAuthState, logout,
     resendVerificationEmail, refreshEmailVerification
-} from '../../auth.js?v=1.2.311';
+} from '../../auth.js?v=1.2.312';
 import '../../components-v129.js';
 import { t, supportedLanguages } from '../../translations.js';
 import { createElement, setChildren, clearElement } from '../../dom-utils.js';

@@ -61,3 +61,19 @@ test('un utente diverso da quello corrente non viene ascoltato', () => {
     assert.equal(subscribed, 0);
     auth.currentUser = {uid: 'synthetic'};
 });
+
+test('una revoca tardiva non disconnette una nuova sessione, anche con lo stesso uid', async () => {
+    const original = auth.currentUser;
+    try {
+        for (const next of [null, {uid:'different'}, {uid:original.uid}]) {
+            auth.currentUser = original;
+            const h = harness(100);
+            h.emit({validAfterSeconds: 101});
+            auth.currentUser = next;
+            await tick();
+            h.stop();
+            assert.equal(h.revoked, 0);
+            assert.equal(h.unsubscribed, 1);
+        }
+    } finally { auth.currentUser = original; }
+});

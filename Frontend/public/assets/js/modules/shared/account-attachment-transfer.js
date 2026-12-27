@@ -1,4 +1,4 @@
-import {auth,functions} from '../../firebase-config.js?v=1.2.311';
+import {auth,functions} from '../../firebase-config.js?v=1.2.312';
 import {httpsCallable} from '/assets/js/vendor/firebase-runtime.js';
 const invoke=httpsCallable(functions,'transferAccountAttachment',{timeout:120000});
 
