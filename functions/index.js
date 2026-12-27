@@ -2406,3 +2406,12 @@ exports.purgeExpiredAuditEvents = onSchedule(
     },
     () => runAuditRetentionJob(firestore())
 );
+
+// No new callable is exported until a coordinated release is approved.
+const ONLINE_VAULT_ENABLED = false;
+if (ONLINE_VAULT_ENABLED) {
+    const {createVaultKeyHandlers} = require('./vault-key-handlers');
+    const handlers = createVaultKeyHandlers({onCall, HttpsError, getFirestore, getAuth});
+    exports.readVaultUnlockState = handlers.readVaultUnlockState;
+    exports.manageVaultKeyRecovery = handlers.manageVaultKeyRecovery;
+}

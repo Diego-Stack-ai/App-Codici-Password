@@ -39,13 +39,17 @@ const app = getApps().length ? getApp() : initializeApp(firebaseConfig);
 let appCheck = null;
 export function enableAppCheck() {
   if (appCheck) return appCheck;
-  appCheck = initializeAppCheck(app, {
+  appCheck = enableSecondaryAppCheck(app);
+  return appCheck;
+}
+
+export function enableSecondaryAppCheck(target) {
+  return initializeAppCheck(target, {
     provider: new ReCaptchaV3Provider(
       "6LdWBhAtAAAAAPPWsqxdOu46YaNHgQzEjlUbQzeW"
     ),
     isTokenAutoRefreshEnabled: true
   });
-  return appCheck;
 }
 
 const auth = getAuth(app);

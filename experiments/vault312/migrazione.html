@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="it">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta http-equiv="Content-Security-Policy" content="form-action 'none'; base-uri 'none'">
+<title>Migra la cassaforte</title>
+<script src="/assets/js/theme-init.js?v=1.2.312"></script>
+<link rel="stylesheet" href="/assets/css/core.css?v=1.2.312">
+<link rel="stylesheet" href="/assets/css/core_fonts.css">
+<link rel="stylesheet" href="/assets/css/core_ui.css?v=1.2.312">
+<link rel="stylesheet" href="/assets/css/vault-recovery.css?v=1.2.312">
+<body class="base-bg recovery" data-ui-revision="tre-livelli">
+<main>
+<h1>Migra la cassaforte</h1>
+<p>Usa una finestra privata nuova. Conserva anche i vecchi codici finché il recupero è confermato. Non ricaricare durante il cambio.</p>
+<button type="button" id="generate" disabled>Genera i nuovi codici</button>
+<section hidden id="kit">
+<p>Nuova Secret Key</p><code id="secret"></code> <button id="copyKey">Copia</button>
+<p>Nuovo codice offline</p><code id="offline"></code> <button id="copyCode">Copia</button>
+</section>
+<p id="phase" role="status">Attendi l’attivazione del pulsante. Se resta disabilitato, verifica la connessione e apri una finestra privata senza sessioni attive.</p>
+<form inert id="vault-operation" method="post" autocomplete="off">
+<label>Email<input name="email" type="email" autocomplete="username" required>
+</label>
+<label>Password attuale<input name="password" type="password" autocomplete="current-password" required>
+</label>
+<label>Master Password attuale<input type="password" name="master" autocomplete="off" spellcheck="false" required></label>
+<label>Ripeti la nuova Secret Key<input type="password" name="key" autocomplete="off" spellcheck="false" required></label>
+<label>Ripeti il nuovo codice offline<input type="password" name="code" autocomplete="off" spellcheck="false" required></label>
+<label><input required name="saved" type="checkbox">Ho conservato entrambi i nuovi codici</label>
+<button value="recover" disabled>Migra</button>
+<output aria-live="polite">
+</output>
+</form>
+<a href="/recupero_cassaforte.html">Recupera la cassaforte</a>
+<p><a href="/login.html">Accedi all’app</a></p></main>
+<script type="module" src="/assets/js/vault-recovery.js?v=1.2.312">
+</script>
+</body></html>

@@ -26,3 +26,6 @@ export function completeRecoveryLoginPath(location, verifyEmail = false) {
     return hasCompleteRecoveryIntent(location) ? COMPLETE_RECOVERY_LOGIN_PATH + (verifyEmail ? '&verifyEmail=1' : '') :
         '/login.html' + (verifyEmail ? '?verifyEmail=1' : '');
 }
+
+// Enable only after coordinated server enrollment and review.
+export const ONLINE_VAULT_ENABLED = false;

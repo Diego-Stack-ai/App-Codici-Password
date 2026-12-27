@@ -1490,18 +1490,39 @@ function initSettingsEvents(user) {
         }
     });
 
-    document.getElementById('btn-revoke-all-sessions')?.addEventListener('click', async () => {
-        const ok = await showConfirmModal('Disconnetti tutte le postazioni', 'Dovrai eseguire nuovamente login e 2FA su ogni dispositivo. Continuare?', 'Disconnetti', 'Annulla');
-        if (!ok) return;
+    const revokeButton = document.getElementById('btn-revoke-all-sessions');
+    revokeButton?.addEventListener('click', async () => {
+        if (revokeButton.dataset.busy) return;
+        revokeButton.dataset.busy = '1';
+        let confirmed = false;
         try {
-            beginFrameLogout();
+            confirmed = await showConfirmModal('Disconnetti tutte le postazioni', 'Dovrai eseguire nuovamente login e 2FA su ogni dispositivo. Continuare?', 'Disconnetti', 'Annulla');
+        } finally {
+            if (!confirmed) delete revokeButton.dataset.busy;
+        }
+        if (!confirmed) return;
+        const uid = auth.currentUser?.uid;
+        try { sessionStorage.setItem('codex_explicit_logout', '1'); } catch {}
+        beginFrameLogout();
+        let timer, result = 'sessions-unconfirmed';
+        async function requestRevocation() {
             await revokeAllSessions();
-            clearSession();
-            window.privateAuthGate?.block();
-        await (await import('../../logout-session.js')).logoutWithCleanup(async () => await signOut(auth), null);
-            navigateDocument('login.html?reauth=sessions-revoked', true);
-        } catch (error) {
-            showToast(error.message || 'Revoca delle sessioni non riuscita.', 'error');
+            return true;
+        }
+        try {
+            if (uid && await Promise.race([
+                requestRevocation(),
+                new Promise(resolve => { timer = setTimeout(() => resolve(false), 8000); })
+            ])) result = 'sessions-revoked';
+        } catch { /* Leave local session closed on an uncertain response. */ }
+        finally { clearTimeout(timer); }
+        const target = '/login.html?reauth=' + result;
+        try { clearSession({notifyFrame:false}); } catch {}
+        try {
+            const {logoutWithCleanup} = await import('../../logout-session.js');
+            await logoutWithCleanup(() => signOut(auth), target);
+        } catch {
+            try { await signOut(auth); } finally { navigateDocument(target, true); }
         }
     });
 }

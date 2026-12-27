@@ -2,7 +2,7 @@ import {confirmFrameAction} from './modules/core/vault-frame-client.js';
 import { getDocSmart as getDoc, getDocsSmart as getDocs } from "/assets/js/offline-firestore.js";
 
 import {clearFrameDiagnostics, loadFrameDiagnostics, navigateDocument} from './frame-navigation.js';
-import {VAULT_FRAME_ENABLED} from './app-env.js';
+import {ONLINE_VAULT_ENABLED, VAULT_FRAME_ENABLED} from './app-env.js';
 import {consumeFrameStandaloneMarker} from './modules/core/vault-frame-policy.mjs';
 import { LOG, LOG_ERROR, LOG_WARN } from './logger.js';
 import { authSessionFence } from './auth-session-fence.js';
@@ -285,6 +285,10 @@ async function bootstrapMain() {
                 }
                 if (isPrivatePage && !await authSessionFence.isCurrent(fenceTicket)) { gate?.reject(); return; }
                 if (isPrivatePage && !gate?.acceptIdentity(authAttempt, auth.currentUser)) return;
+                if (ONLINE_VAULT_ENABLED && isPrivatePage && (!navigator.onLine || !VAULT_FRAME_ENABLED || !vaultFrameCandidateHint)) {
+                    gate?.reject('online-required');
+                    return;
+                }
                 if (isPrivatePage && navigator.onLine) firebaseRuntime.enableAppCheck?.();
                 if (isPrivatePage && window.parent === window) import('./session-revocation-watch.js').then(m => m.watchSessionRevocation(user)).catch(() => {});
 
@@ -346,10 +350,10 @@ async function bootstrapMain() {
                     return;
                 }
 
-                const frameStandaloneOnce = isPrivatePage && consumeFrameStandaloneMarker(window);
+                const frameStandaloneOnce = !ONLINE_VAULT_ENABLED && isPrivatePage && consumeFrameStandaloneMarker(window);
                 if (currentPage === 'vault_frame') {
                     if (!VAULT_FRAME_ENABLED) return;
-                    const {startVaultFrame} = await import('./modules/core/vault-frame-production.js');
+                    const {startVaultFrame} = ONLINE_VAULT_ENABLED ? await import('./modules/core/vault-frame-online.js') : await import('./modules/core/vault-frame-production.js');
                     if (!gate.active(authAttempt) || !await authSessionFence.isCurrent(fenceTicket)) return;
                     await startVaultFrame({user, securityManager: securityModules[0], fenceTicket});
                     return;
@@ -364,6 +368,10 @@ async function bootstrapMain() {
                     if (!gate.active(authAttempt) || !await authSessionFence.isCurrent(fenceTicket)) return;
                 }
 
+                if (ONLINE_VAULT_ENABLED && isPrivatePage && !(await import('./modules/core/vault-frame-client.js')).vaultFrameClient.isChild()) {
+                    gate?.reject('frame-required');
+                    return;
+                }
                 if (isPrivatePage) {
                     let vaultKeyMaterial = null;
                     try {

@@ -60,10 +60,10 @@ async function importPasswordMaterial(password) {
     try { return await crypto.subtle.importKey('raw', encoded, 'PBKDF2', false, ['deriveKey']); }
     finally { encoded.fill(0); }
 }
-async function deriveKek(masterPassword, salt) {
+async function deriveKek(masterPassword, salt, iterations = KEK_ITERATIONS) {
     const material = await importPasswordMaterial(masterPassword);
     return crypto.subtle.deriveKey(
-        { name: 'PBKDF2', salt, iterations: KEK_ITERATIONS, hash: 'SHA-256' },
+        { name: 'PBKDF2', salt, iterations, hash: 'SHA-256' },
         material, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']
     );
 }
@@ -140,16 +140,16 @@ export async function wrapVaultKey(vaultKey, masterPassword, keyOrigin = 'random
     };
 }
 
-export async function unwrapVaultKey(envelope, masterPassword) {
+export async function unwrapVaultKey(envelope, masterPassword, {migration = false} = {}) {
     if (envelope?.version !== 2 || envelope?.type !== 'vault-key-envelope' ||
         envelope.kdf !== 'PBKDF2-SHA256' || envelope.cipher !== 'AES-GCM-256' ||
-        envelope.iterations !== KEK_ITERATIONS) {
+        (envelope.iterations !== KEK_ITERATIONS && !(migration && envelope.iterations === 650000))) {
         throw new Error('VAULT_ENVELOPE_INVALID');
     }
     const salt = base64ToBuffer(envelope.salt);
     const iv = base64ToBuffer(envelope.iv);
     const ciphertext = base64ToBuffer(envelope.wrappedKey);
-    const kek = await deriveKek(masterPassword, salt);
+    const kek = await deriveKek(masterPassword, salt, envelope.iterations);
     const plaintext = await crypto.subtle.decrypt({ name: 'AES-GCM', iv }, kek, ciphertext);
     try { return new TextDecoder().decode(plaintext); }
     finally { new Uint8Array(plaintext).fill(0); }
@@ -157,7 +157,7 @@ export async function unwrapVaultKey(envelope, masterPassword) {
 
 async function deriveKey(password, salt, iterations = ITERATIONS) {
     if (!password) throw new Error("Password mancante per derivazione");
-    if (iterations !== ITERATIONS && iterations !== FIELD_V2_ITERATIONS) {
+    if (iterations !== ITERATIONS && iterations !== FIELD_V2_ITERATIONS && iterations !== 650000) {
         throw new Error("Unsupported field KDF");
     }
 
@@ -230,7 +230,7 @@ export async function decrypt(base64Data, password) {
                 throw new Error('FIELD_ENVELOPE_INVALID');
             }
             if (envelope?.version !== 2 || envelope.kdf !== 'PBKDF2-SHA256' ||
-                envelope.iterations !== FIELD_V2_ITERATIONS || envelope.cipher !== 'AES-GCM-256') {
+                ![FIELD_V2_ITERATIONS, 650000].includes(envelope.iterations) || envelope.cipher !== 'AES-GCM-256') {
                 throw new Error('FIELD_ENVELOPE_INVALID');
             }
             const salt = canonicalBase64ToBuffer(envelope.salt);
@@ -242,7 +242,7 @@ export async function decrypt(base64Data, password) {
             let lastError = null;
             for (const candidate of encryptionKeyCandidates(password)) {
                 try {
-                    const key = await deriveKey(candidate, salt, FIELD_V2_ITERATIONS);
+                    const key = await deriveKey(candidate, salt, envelope.iterations);
                     const decoded = await crypto.subtle.decrypt(
                         { name: 'AES-GCM', iv, tagLength: 128 }, key, ciphertext
                     );

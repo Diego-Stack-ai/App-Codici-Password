@@ -66,3 +66,18 @@ test('master entry and visibility remain text inputs rather than login credentia
     assert.match(modal, /classList\.toggle\('vault-secret-input'\)/);
     assert.doesNotMatch(modal, /type: 'password'|\.type\s*=/);
 });
+
+test('vault operations require explicit activation and cannot submit credentials as a document', async () => {
+    for (const name of ['migrazione.html', 'recupero_cassaforte.html']) {
+        const html = await readFile(new URL('../experiments/vault312/' + name, import.meta.url), 'utf8');
+        assert.match(html, /form-action 'none'/);
+        assert.match(html, /<form inert id="vault-operation" method="post" autocomplete="off">/);
+        assert.match(html, /name="password" type="password" autocomplete="current-password"/);
+        const secrets = html.match(/<input[^>]*name="(?:master|key|code)"[^>]*>/g);
+        assert.equal(secrets.length, name === 'migrazione.html' ? 3 : 2);
+        for (const field of secrets) {
+            assert.match(field, /type="password"/);
+            assert.match(field, /autocomplete="off" spellcheck="false"/);
+        }
+    }
+});

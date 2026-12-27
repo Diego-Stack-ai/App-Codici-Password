@@ -1,3 +1,4 @@
+import {ONLINE_VAULT_ENABLED} from '../../app-env.js';
 import {beginFrameCleanup, finishFrameCleanup} from '../../frame-navigation.js';
 
 import {vaultFrameClient, confirmFrameAction, frameMediaLifetime} from './vault-frame-client.js';
@@ -361,6 +362,24 @@ async function ensureVaultKeyMaterialInternal(options = {}) {
     const uid = auth.currentUser?.uid;
     const assertCurrent = () => assertCurrentSession(uid, generation, options.signal);
     assertCurrent();
+    if (ONLINE_VAULT_ENABLED) {
+        if (window.parent !== window || !navigator.onLine || !options.readUnlockState) throw Error('ONLINE_REQUIRED');
+        const {unlockVaultForManager} = await import('./vault-secret-key.js');
+        return unlockVaultForManager({
+            uid, assertCurrent, showInputModal, options,
+            unlockLegacy() { throw Error('MIGRATION_REQUIRED'); },
+            accept(material) {
+                assertCurrent();
+                if (!navigator.onLine || document.hidden) throw Error('ONLINE_REQUIRED');
+                _vaultKeyMaterial = material;
+                _isSoftLocked = false;
+                _vaultAutoUnlock = false;
+                updateGlobalState();
+                return material;
+            }
+        });
+    }
+
     if (!forceReload && uid) {
         const sessionKey = await restoreVaultSession(uid);
         assertCurrent();

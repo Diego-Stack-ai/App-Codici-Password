@@ -10,6 +10,12 @@ const publicDir = path.join(root, 'Frontend', 'public');
 const jsDir = path.join(publicDir, 'assets', 'js');
 const vendorDir = path.join(jsDir, 'vendor');
 
+await build({
+  stdin: { contents: "export {ml_dsa65} from '@noble/post-quantum/ml-dsa.js'", resolveDir: root },
+  outfile: path.join(vendorDir, 'vault-signatures.js'), bundle: true, minify: true,
+  format: 'esm', platform: 'browser', legalComments: 'inline'
+});
+
 // ICO supports an unchanged PNG payload. Reuse the app artwork rather than
 // introducing a second icon design or a platform-dependent image conversion.
 const faviconPng = await readFile(path.join(publicDir, 'assets', 'images', 'app-icon-192.png'));

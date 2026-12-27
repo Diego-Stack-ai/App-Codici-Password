@@ -13,7 +13,7 @@ function fixture({verified=true}={}) {
     const other=createAuthSessionFence({transact,nonce:()=>String(++serial)});
     const user={uid:'synthetic',email:'synthetic@example.invalid',emailVerified:verified,reload:async()=>{},getIdToken:async()=>{}};
     const session=new Map();
-    const context=vm.createContext({auth:{currentUser:user},authSessionFence:fence,
+    const context=vm.createContext({ONLINE_VAULT_ENABLED:false,auth:{currentUser:user},authSessionFence:fence,
         LOG(){},showToast(){},logError(){},db:{},doc:()=>({}),hasCompleteRecoveryIntent:()=>false,
         getDoc:async()=>({exists:()=>true,data:()=>({})}),
         localStorage:{getItem:()=>null,removeItem(){}},

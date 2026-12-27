@@ -1,5 +1,9 @@
 # Stato
 
+## 1.2.312 — PR #408 in bozza
+
+Integrati nella candidata il blocco offline, la ripresa, la revoca, la migrazione e il recupero con rotazione delle chiavi. Apertura online e nuovi endpoint disattivati tramite ONLINE_VAULT_ENABLED nel client e nelle funzioni. Nessuna pubblicazione. Prima di attivare servono verifica integrata della candidata, controllo delle autorizzazioni temporanee per utente, prova di interruzione tra cambio password e conferma, revisione indipendente e piano di ripristino compatibile con le cassette migrate.
+
 <a id="stato-corrente"></a>
 
 <a id="busta-vault-a1-2026-12-01"></a>

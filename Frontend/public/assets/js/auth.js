@@ -8,7 +8,7 @@ import { showToast } from './ui-core-v129.js';
 import { logError } from './utils.js';
 import { ACCOUNT_PASSWORD_POLICY_VERSION, evaluatePassword, firstPasswordPolicyError } from './modules/core/password-policy.js';
 import { authSessionFence } from './auth-session-fence.js';
-import {hasCompleteRecoveryIntent, COMPLETE_RECOVERY_ENABLED, COMPLETE_RECOVERY_PATH, COMPLETE_RECOVERY_LOGIN_PATH} from './app-env.js';
+import {ONLINE_VAULT_ENABLED, hasCompleteRecoveryIntent, COMPLETE_RECOVERY_ENABLED, COMPLETE_RECOVERY_PATH, COMPLETE_RECOVERY_LOGIN_PATH} from './app-env.js';
 const FIRST_CONFIGURATION_VERSION = 1;
 const normalizeLanguage = (value, fallback = 'it') => {
     const code = String(value || '').trim().toLowerCase().split('-')[0];
@@ -191,7 +191,7 @@ async function login(email, password, rememberDevice = true) {
         pendingMfaResolver = null;
         const permit = await authSessionFence.beginExplicitLogin();
         pendingLoginPermit = permit;
-        await setPersistence(auth, rememberDevice ? browserLocalPersistence : browserSessionPersistence);
+        await setPersistence(auth, !ONLINE_VAULT_ENABLED && rememberDevice ? browserLocalPersistence : browserSessionPersistence);
         const userCredential = await signInWithEmailAndPassword(auth, email, password);
         const result = await finalizeLogin(userCredential.user, email, permit);
         if (!result?.mfaRequired) explicitLoginPending = false;
@@ -268,6 +268,20 @@ async function resetPassword(email) {
  * Checks the user's authentication state and redirects if necessary.
  */
 function checkAuthState() {
+    const reason = new URLSearchParams(window.location.search).get('reauth');
+    if (window.location.pathname.endsWith('/login.html') && ['sessions-revoked','sessions-unconfirmed'].includes(reason)) {
+        const form = document.getElementById('login-form');
+        if (form && !document.getElementById('revocation-result')) {
+            const message = document.createElement('p');
+            message.id = 'revocation-result';
+            message.setAttribute('role','status');
+            message.textContent = reason === 'sessions-revoked'
+                ? 'Sessione terminata. Accedi di nuovo per continuare.'
+                : 'Revoca non confermata. Accedi di nuovo e verifica le altre postazioni.';
+            form.before(message);
+        }
+        return;
+    }
     onAuthStateChanged(auth, async (user) => {
         const path = window.location.pathname.toLowerCase();
         const reauthFlow = new URLSearchParams(window.location.search).get('reauth');

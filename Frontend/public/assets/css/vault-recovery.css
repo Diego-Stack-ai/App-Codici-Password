@@ -1,0 +1,18 @@
+html:has(.recovery),body.recovery{height:auto;overflow-y:auto;margin:0}
+.recovery *{box-sizing:border-box}
+.recovery main{width:100%;max-width:620px;margin:auto;padding:clamp(18px,4vw,36px) 18px calc(42px + env(safe-area-inset-bottom));line-height:1.45;font-size:16px}
+.recovery h1{font-size:clamp(25px,6vw,34px);line-height:1.2;font-weight:700}
+.recovery p{margin:14px 0}
+#vault-operation,#kit{display:grid;grid-template-columns:minmax(0,1fr);gap:14px;padding:clamp(14px,4vw,24px);border:1px solid var(--rev-border);border-radius:22px;background:var(--rev-surface);margin:18px 0}
+#kit[hidden]{display:none}
+#kit p{margin:0;font-weight:600}
+#kit code{overflow-wrap:anywhere;user-select:all;white-space:normal}
+.recovery button,.recovery input{font:inherit;border:0;border-radius:15px;min-height:48px;padding:10px 14px}
+#vault-operation input:not([type=checkbox]){width:100%;display:block;margin-top:5px;border:1px solid var(--rev-text-accent);background:var(--rev-popup);color:var(--text-primary)}
+#vault-operation input[type=checkbox]{vertical-align:middle;width:22px;height:22px;min-height:0;accent-color:var(--rev-fill)}
+.recovery button{background:var(--rev-fill);color:white;font-weight:650;cursor:pointer;border-radius:26px;padding-inline:22px}
+.recovery button:disabled{background:var(--rev-surface-2);color:var(--text-secondary);cursor:default}
+.recovery a{color:var(--text-primary);text-decoration:underline;display:inline-block;padding-block:12px}
+.recovery :focus-visible{outline:3px solid var(--rev-text-accent);outline-offset:2px}
+.recovery output,#phase{font-weight:600}
+.recovery label{min-width:0}

@@ -6,7 +6,7 @@ let historyOwnerSequence = 0;
 
 // Injectable host, used by the canonical authenticated bootstrap and browser tests.
 // No writable client-side admission switch; the production adapter defaults DENY.
-export function createVaultFrameOwner({window: win, iframe, release, getIdentity,
+export function createVaultFrameOwner({window: win, iframe, release, getIdentity, onlineOnly = false,
   readPermit = async () => null, validateIdentity = async () => false,
   unlock, confirmSensitive, readTimeout = async () => null, clearMaterial = () => {},
   onState = () => {}, onDispose = () => {}, onDiagnostic = () => {}, now = Date.now}) {
@@ -162,6 +162,8 @@ export function createVaultFrameOwner({window: win, iframe, release, getIdentity
     void message(event).catch(() => {if (!disposed && token === nonce && doc === currentDocument()) session.lock('message-failed');});
   });
   listen(iframe, 'load', () => {
+    // A delayed initial empty load cannot establish a document or a permit.
+    if (onlineOnly && !route && !nonce && currentUrl() === 'about:blank') return;
     if (disposed || locked) return;
     const url = privateFrameUrl(currentUrl(), origin);
     if (!url) {
@@ -182,9 +184,15 @@ export function createVaultFrameOwner({window: win, iframe, release, getIdentity
     if (nonce && route?.href === target && currentUrl() === target) return;
     if (!navigate(target, true)) session.lock('history-denied');
   });
+  // discard the unlocked frame even when an admission read is still pending.
+  if (onlineOnly) listen(win, 'offline', () => session.lock('policy-revoked'));
   listen(win.document, 'visibilitychange', () => {
     mask(true); const epoch = ++visibilityEpoch;
     session.setVisibility(!win.document.hidden);
+    if (onlineOnly && win.document.hidden && !locked && !logoutHold && !exitRequest) {
+      session.lock('background');
+      return;
+    }
     if (!win.document.hidden && !locked) void admission({fresh: true}).then(ok => {
       if (disposed || epoch !== visibilityEpoch) return;
       session.tick();
@@ -333,6 +341,10 @@ export function createVaultFrameOwner({window: win, iframe, release, getIdentity
     diagnosticIdleMs = inactivityMilliseconds(minutes);
     session.setTimeouts(diagnosticIdleMs, invalidInactivityPreference(minutes));
     session.setVisibility(!win.document.hidden);
+    if (onlineOnly && win.document.hidden && !locked && !logoutHold && !exitRequest) {
+      session.lock('background');
+      return;
+    }
     const started = navigate(target, true);
     if (started) {diagnose('FRAME_ENTER'); onState({locked: false});}
     return started;
