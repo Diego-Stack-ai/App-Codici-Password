@@ -45,8 +45,8 @@ test('every explicit application signOut has preceding Vault cleanup', async () 
             assert.match(before, /logoutWithCleanup\((?:async\s*)?\(\)\s*=>\s*(?:await\s*)?$/, file.pathname);
         }
     }
-    // 8: anche l'uscita automatica alla revoca globale (session-revocation-watch.js, PR-B #373).
-    assert.equal(count, 8, 'Review the logout inventory when adding/removing a route');
+    // 9: uscita dalla schermata di ripresa online e l'uscita automatica alla revoca globale (session-revocation-watch.js, PR-B #373).
+    assert.equal(count, 9, 'Review the logout inventory when adding/removing a route');
 });
 
 for (const fails of [false, true]) {

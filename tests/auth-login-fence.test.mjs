@@ -13,7 +13,7 @@ function fixture({verified=true}={}) {
     const other=createAuthSessionFence({transact,nonce:()=>String(++serial)});
     const user={uid:'synthetic',email:'synthetic@example.invalid',emailVerified:verified,reload:async()=>{},getIdToken:async()=>{}};
     const session=new Map();
-    const context=vm.createContext({auth:{currentUser:user},authSessionFence:fence,
+    const context=vm.createContext({ONLINE_VAULT_ENABLED:false,auth:{currentUser:user},authSessionFence:fence,
         LOG(){},showToast(){},logError(){},db:{},doc:()=>({}),hasCompleteRecoveryIntent:()=>false,
         getDoc:async()=>({exists:()=>true,data:()=>({})}),
         localStorage:{getItem:()=>null,removeItem(){}},
@@ -70,4 +70,13 @@ test('listener during explicit login does not navigate and resumes afterwards',a
  assert.equal(f.context.window.location.href,undefined);
  release();await pending;await notify(f.user);
  assert.equal(f.context.window.location.href,'home_page.html');
+});
+
+test('online vault keeps Auth session-only even when remember was selected',async()=>{
+    const f=fixture();
+    f.context.ONLINE_VAULT_ENABLED=true;
+    let selected;
+    f.context.setPersistence=async (_,mode)=>{selected=mode;};
+    await f.run("login('synthetic@example.invalid','SYNTHETIC-PASSWORD', true)");
+    assert.equal(selected,f.context.browserSessionPersistence);
 });

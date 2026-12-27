@@ -8,7 +8,7 @@ import {confirmFrameAction} from '../core/vault-frame-client.js';
  */
 
 import { state } from './ma_state.js';
-import { db, storage } from '../../firebase-config.js?v=1.2.311';
+import { db, storage } from '../../firebase-config.js?v=1.2.312';
 import { doc, serverTimestamp, runTransaction } from "/assets/js/vendor/firebase-runtime.js";
 import { deleteCompany, companyDeletionMessage } from './company-list-service.js';
 import { ref, deleteObject } from "/assets/js/vendor/firebase-runtime.js";

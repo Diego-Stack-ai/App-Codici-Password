@@ -6,7 +6,7 @@
 export const APP_ENV = document.documentElement.dataset.env || 'production';
 // A2 is publishable but cannot activate; B1 must add a server-only admission adapter.
 export const VAULT_FRAME_ENABLED = true;
-export const APP_VERSION = 'v1.2.311';
+export const APP_VERSION = 'v1.2.312';
 
 // Explicit intent always selects a safe screen, including while unavailable.
 // No storage, environment, hostname or query parameter may enable the feature.
@@ -26,3 +26,6 @@ export function completeRecoveryLoginPath(location, verifyEmail = false) {
     return hasCompleteRecoveryIntent(location) ? COMPLETE_RECOVERY_LOGIN_PATH + (verifyEmail ? '&verifyEmail=1' : '') :
         '/login.html' + (verifyEmail ? '?verifyEmail=1' : '');
 }
+
+// Enable only after coordinated server enrollment and review.
+export const ONLINE_VAULT_ENABLED = false;

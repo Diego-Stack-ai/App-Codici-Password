@@ -1,5 +1,9 @@
 # Incarico corrente
 
+## 1.2.312 — PR #408 in bozza
+
+Integrati nella candidata il blocco offline, la ripresa, la revoca, la migrazione e il recupero con rotazione delle chiavi. Apertura online disattivata tramite ONLINE_VAULT_ENABLED. Modelli di migrazione e recupero fuori da Hosting e nuovi handler esclusi dagli export delle funzioni. Nessuna pubblicazione. Prima di attivare servono verifica integrata della candidata, controllo delle autorizzazioni temporanee per utente, prova di interruzione tra cambio password e conferma, revisione indipendente e piano di ripristino compatibile con le cassette migrate.
+
 ## 1.2.309 — Rimozione Widget Account
 
 Autorizzati dall’utente sviluppo e collaudo locale per account privati e aziendali. Rimozione atomica del modello esclusivo e del widget con una conferma, verifica della vista e gestione delle interruzioni. Collaudo con dati sintetici completato. Autorizzati ramo, PR, merge dopo i controlli e rilascio tramite GitHub Actions della sola correzione widget. Aggiunto lo scope manuale account-widgets per manageAccountWidget. Prima la funzione, poi Hosting, con approvazione finale dell’utente per ciascun deployment. Esclusi Rules, altre funzioni e dati reali.

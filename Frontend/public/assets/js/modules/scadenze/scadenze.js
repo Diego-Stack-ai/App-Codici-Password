@@ -9,7 +9,7 @@ import {navigateDocument} from '../../frame-navigation.js';
  * Refactor: Migrazione sotto modules/scadenze/ e standardizzazione import.
  */
 
-import { auth, db, storage } from '../../firebase-config.js?v=1.2.311';
+import { auth, db, storage } from '../../firebase-config.js?v=1.2.312';
 import { getFooterReady } from '../../footer-state.js';
 import { showConfirmModal, showToast } from '../../ui-core-v129.js';
 import '../../logger.js';

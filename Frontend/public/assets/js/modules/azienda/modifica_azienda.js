@@ -14,7 +14,7 @@
  * modifica_azienda.html carica solo main.js → INVARIATO
  */
 
-import '../../firebase-config.js?v=1.2.311';
+import '../../firebase-config.js?v=1.2.312';
 import "/assets/js/vendor/firebase-runtime.js";
 import { createElement, clearElement, setChildren } from '../../dom-utils.js';
 import { showToast } from '../../ui-core-v129.js';

@@ -1,5 +1,5 @@
 import {confirmFrameAction} from '../core/vault-frame-client.js';
-import {functions, db, storage} from '../../firebase-config.js?v=1.2.311';
+import {functions, db, storage} from '../../firebase-config.js?v=1.2.312';
 import {decideAttachmentContent} from '../shared/attachment-content-policy.mjs';
 import {collection, getDocsFromServer, query, where, getBytes, ref, httpsCallable} from '/assets/js/vendor/firebase-runtime.js';
 import {createElement, setChildren, clearElement} from '../../dom-utils.js';

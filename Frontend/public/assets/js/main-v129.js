@@ -2,7 +2,7 @@ import {confirmFrameAction} from './modules/core/vault-frame-client.js';
 import { getDocSmart as getDoc, getDocsSmart as getDocs } from "/assets/js/offline-firestore.js";
 
 import {clearFrameDiagnostics, loadFrameDiagnostics, navigateDocument} from './frame-navigation.js';
-import {VAULT_FRAME_ENABLED} from './app-env.js';
+import {ONLINE_VAULT_ENABLED, VAULT_FRAME_ENABLED} from './app-env.js';
 import {consumeFrameStandaloneMarker} from './modules/core/vault-frame-policy.mjs';
 import { LOG, LOG_ERROR, LOG_WARN } from './logger.js';
 import { authSessionFence } from './auth-session-fence.js';
@@ -27,7 +27,7 @@ import { getSyncedCompanyAreaPreference } from './modules/shared/company-area-pr
  * INITIALIZATION
  * Attiva tutte le funzionalità globali al caricamento del DOM.
  */
-import * as firebaseRuntime from './firebase-config.js?v=1.2.311';
+import * as firebaseRuntime from './firebase-config.js?v=1.2.312';
 const { auth, db, functions } = firebaseRuntime;
 import { onAuthStateChanged } from "/assets/js/vendor/firebase-runtime.js";
 import { doc, collection, query, where, limit, updateDoc, onSnapshot } from "/assets/js/vendor/firebase-runtime.js";
@@ -36,7 +36,7 @@ import { createElement } from './dom-utils.js';
 import { t, applyGlobalTranslations, loadLanguage, getCurrentLanguage, getLocalQaLanguageOverride, observeTranslatedSubtrees } from './translations.js';
 import { initInactivityTimer } from './inactivity-timer.js';
 
-import * as Pages from './pages-init.js?v=1.2.311&push=20261022a&ai=20261019b&deadline-share=20260908a&touch=20261017b';
+import * as Pages from './pages-init.js?v=1.2.312&push=20261022a&ai=20261019b&deadline-share=20260908a&touch=20261017b';
 import { initOfflineStatus } from './offline-status.js';
 import { prepareOfflineData } from './offline-sync.js';
 import { startMetric, endMetric, captureNavigationMetric } from './performance-metrics.js';
@@ -285,6 +285,10 @@ async function bootstrapMain() {
                 }
                 if (isPrivatePage && !await authSessionFence.isCurrent(fenceTicket)) { gate?.reject(); return; }
                 if (isPrivatePage && !gate?.acceptIdentity(authAttempt, auth.currentUser)) return;
+                if (ONLINE_VAULT_ENABLED && isPrivatePage && (!navigator.onLine || !VAULT_FRAME_ENABLED || !vaultFrameCandidateHint)) {
+                    gate?.reject('online-required');
+                    return;
+                }
                 if (isPrivatePage && navigator.onLine) firebaseRuntime.enableAppCheck?.();
                 if (isPrivatePage && window.parent === window) import('./session-revocation-watch.js').then(m => m.watchSessionRevocation(user)).catch(() => {});
 
@@ -346,10 +350,10 @@ async function bootstrapMain() {
                     return;
                 }
 
-                const frameStandaloneOnce = isPrivatePage && consumeFrameStandaloneMarker(window);
+                const frameStandaloneOnce = !ONLINE_VAULT_ENABLED && isPrivatePage && consumeFrameStandaloneMarker(window);
                 if (currentPage === 'vault_frame') {
                     if (!VAULT_FRAME_ENABLED) return;
-                    const {startVaultFrame} = await import('./modules/core/vault-frame-production.js');
+                    const {startVaultFrame} = ONLINE_VAULT_ENABLED ? await import('./modules/core/vault-frame-online.js') : await import('./modules/core/vault-frame-production.js');
                     if (!gate.active(authAttempt) || !await authSessionFence.isCurrent(fenceTicket)) return;
                     await startVaultFrame({user, securityManager: securityModules[0], fenceTicket});
                     return;
@@ -364,6 +368,10 @@ async function bootstrapMain() {
                     if (!gate.active(authAttempt) || !await authSessionFence.isCurrent(fenceTicket)) return;
                 }
 
+                if (ONLINE_VAULT_ENABLED && isPrivatePage && !(await import('./modules/core/vault-frame-client.js')).vaultFrameClient.isChild()) {
+                    gate?.reject('frame-required');
+                    return;
+                }
                 if (isPrivatePage) {
                     let vaultKeyMaterial = null;
                     try {
@@ -466,7 +474,7 @@ async function bootstrapMain() {
                     try {
                         const trigger = document.getElementById('search-status');
                         const includeCompanies = getSyncedCompanyAreaPreference(userDoc.data() || {}, user.uid);
-                        const { initVaultAssistant } = await import('./modules/assistant/assistant-controller.js?v=1.2.311');
+                        const { initVaultAssistant } = await import('./modules/assistant/assistant-controller.js?v=1.2.312');
                         await initVaultAssistant(user, { includeCompanies });
                         trigger?.classList.remove('hidden');
                     } catch (error) {

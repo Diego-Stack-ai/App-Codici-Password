@@ -8,7 +8,7 @@ import { canReadCachedAccount } from '../shared/cached-account-access.js';
  * - Condivisione estratta in: dettaglio-azienda-sharing.js
  */
 
-import { auth, db } from '../../firebase-config.js?v=1.2.311';
+import { auth, db } from '../../firebase-config.js?v=1.2.312';
 import { doc, updateDoc, increment, onAuthStateChanged } from "/assets/js/vendor/firebase-runtime.js";
 import { createElement, setChildren, clearElement, createSafeAccountIcon } from '../../dom-utils.js';
 import { showToast, showConfirmModal } from '../../ui-core-v129.js';
@@ -289,8 +289,8 @@ async function loadAccount(mount = mounted) {
         if (!active()) return;
         const widgetContext = {compactView: true, uid: loadViewerId, context: 'company', accountId, companyId, readOnly: isReadOnly, active: actionActive, signal};
         const widgetModules = [
-            [() => import('../shared/account-shared-credentials.js?v=1.2.311'), 'initAccountSharedCredentials'],
-            [() => import('../shared/account-embedded-widgets.js?v=1.2.311'), 'initAccountEmbeddedWidgets']
+            [() => import('../shared/account-shared-credentials.js?v=1.2.312'), 'initAccountSharedCredentials'],
+            [() => import('../shared/account-embedded-widgets.js?v=1.2.312'), 'initAccountEmbeddedWidgets']
         ];
         for (const [loadWidget, initializer] of widgetModules) {
             loadWidget().then(async module => {

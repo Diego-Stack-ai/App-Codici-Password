@@ -1,13 +1,14 @@
+import {ONLINE_VAULT_ENABLED} from '../../app-env.js';
 import {beginFrameCleanup, finishFrameCleanup} from '../../frame-navigation.js';
 
 import {vaultFrameClient, confirmFrameAction, frameMediaLifetime} from './vault-frame-client.js';
 import {authSessionFence} from '../../auth-session-fence.js';
 import { encrypt, decrypt, isEncryptedValue, generateVaultKey, createVaultKeyring, wrapVaultKey, unwrapVaultKey, createVaultVerifier, verifyVaultVerifier } from './crypto-utils.js';
 import { showInputModal, showToast, showConfirmModal } from '../../ui-core-v129.js';
-import { db, auth } from '../../firebase-config.js?v=1.2.311';
+import { db, auth } from '../../firebase-config.js?v=1.2.312';
 import { doc, setDoc, updateDoc, runTransaction } from "/assets/js/vendor/firebase-runtime.js";
 import { onAuthStateChanged } from "/assets/js/vendor/firebase-runtime.js";
-import { setupWebAuthnPrf, getPrfOutput, deriveHkdfKey, encryptVaultSecret, decryptVaultSecret, generateHkdfSalt, isWebAuthnSupported } from './webauthn-manager.js';
+function loadWebAuthn() { return import('./webauthn-manager.js'); }
 import { saveVaultSession, restoreVaultSession, clearVaultSession, getVaultSessionExpiry, logErrorLabel } from './vault-session.js';
 import { evaluatePassword, firstPasswordPolicyError, passwordPolicyMessage } from './password-policy.js';
 import { getFirstCompany, getFirstPrivateAccount, getUserProfile, getUserSetting } from '../data/vault-repository.js';
@@ -361,6 +362,24 @@ async function ensureVaultKeyMaterialInternal(options = {}) {
     const uid = auth.currentUser?.uid;
     const assertCurrent = () => assertCurrentSession(uid, generation, options.signal);
     assertCurrent();
+    if (ONLINE_VAULT_ENABLED) {
+        if (window.parent !== window || !navigator.onLine || !options.readUnlockState) throw Error('ONLINE_REQUIRED');
+        const {unlockVaultForManager} = await import('./vault-secret-key.js');
+        return unlockVaultForManager({
+            uid, assertCurrent, showInputModal, options,
+            unlockLegacy() { throw Error('MIGRATION_REQUIRED'); },
+            accept(material) {
+                assertCurrent();
+                if (!navigator.onLine || document.hidden) throw Error('ONLINE_REQUIRED');
+                _vaultKeyMaterial = material;
+                _isSoftLocked = false;
+                _vaultAutoUnlock = false;
+                updateGlobalState();
+                return material;
+            }
+        });
+    }
+
     if (!forceReload && uid) {
         const sessionKey = await restoreVaultSession(uid);
         assertCurrent();
@@ -511,6 +530,8 @@ async function tryBiometricUnlock({signal} = {}) {
         const data = JSON.parse(encryptedSecret);
         if (![1, 2].includes(data.version) || !data.credentialId || !(data.encryptedVaultKey || data.encryptedMasterKey)) return null;
 
+        const {getPrfOutput, deriveHkdfKey, decryptVaultSecret} = await loadWebAuthn();
+        assertCurrent();
         const prfOutput = await getPrfOutput(data.credentialId, data.prfSalt, data.rpId || null, {signal});
         assertCurrent();
         const aesKey = await deriveHkdfKey(prfOutput, data.hkdfSalt);
@@ -564,6 +585,7 @@ async function tryBiometricUnlock({signal} = {}) {
 export async function enableBiometricUnlock(pass) {
     if (!pass) return false;
     
+    const {isWebAuthnSupported, setupWebAuthnPrf, getPrfOutput, generateHkdfSalt, deriveHkdfKey, encryptVaultSecret} = await loadWebAuthn();
     if (!await isWebAuthnSupported()) {
         showToast("WebAuthn non è supportato su questo dispositivo.", "error");
         return false;
