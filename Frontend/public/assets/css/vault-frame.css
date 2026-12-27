@@ -110,14 +110,14 @@ html.vault-frame-shell[data-private-auth-state="pending"]::after {
 #frame-resume:hover {outline:2px solid currentColor;outline-offset:3px;}
 #frame-resume:active {transform:scale(.97);}
 
-#vault-entry {width:min(90vw,25rem);max-height:88dvh;overflow:auto;box-sizing:border-box;padding:1.35rem;border:0;border-radius:20px;background:var(--rev-popup,#fff);color:var(--text-primary,#111);font:16px/1.4 var(--font-family-base,system-ui)}
+#vault-entry {width:min(90vw,25rem);max-height:88dvh;overflow:auto;box-sizing:border-box;padding:1.35rem;border:0;border-radius:20px;background:var(--rev-popup,#fff);color:var(--text-primary,#111);font:inherit;font-size:var(--fs-base);line-height:1.4}
 #vault-entry::backdrop {background:color-mix(in srgb,var(--bg-primary,#111) 86%,transparent)}
 #vault-entry h2 {margin:0}
 #vault-entry p {margin:.75rem 0}
 #vault-entry label {display:block;font-weight:600;margin-top:1rem}
 #vault-entry input {width:100%;box-sizing:border-box;padding:.75rem;font:inherit;border:1px solid var(--rev-text-accent,#444);border-radius:10px;background:var(--rev-surface,#fff);color:var(--text-primary,#111)}
 #vault-entry button {border:none;border-radius:10px;min-height:44px;background:transparent;color:var(--rev-text-accent,#222);font:inherit;padding:.6rem}
-#vault-entry .primary {background:var(--rev-fill,#134978);color:white;width:100%;font-weight:600}
+#vault-entry .primary {background:var(--rev-fill);color:white;width:100%;font-weight:600}
 
 #frame-status {
   grid-template-columns:minmax(0,22rem);
@@ -132,7 +132,7 @@ html.vault-frame-shell[data-private-auth-state="pending"]::after {
   cursor:pointer; box-sizing:border-box; width:100%; min-height:50px;
   padding:.75rem 1rem; gap:.625rem; border:1px solid transparent;
   border-radius:999px; font:inherit; font-weight:600; line-height:1.35;
-  background:var(--rev-fill,#134978);color:white;
+  background:var(--rev-fill);color:white;
 }
 #frame-status #frame-resume:not([hidden]):not([aria-disabled=true]) ~ #frame-exit {
   color:var(--text-primary);background:color-mix(in srgb,currentColor 8%,transparent);

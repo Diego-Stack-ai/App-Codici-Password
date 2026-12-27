@@ -17,7 +17,11 @@ async function login(a,email,password){
   if(e.code!=='auth/multi-factor-auth-required')throw e;
   const r=getMultiFactorResolver(a,e),hint=r.hints.find(h=>h.factorId==='totp');
   if(!hint)throw e;
-  const code=prompt('Inserisci il codice corrente dell’app di autenticazione');
+  const {showInputModal}=await import('./ui-core-v129.js');
+  guard.check();
+  const code=await showInputModal('Verifica in due passaggi', '', 'Codice a sei cifre',
+    'Inserisci il codice corrente dell’app di autenticazione.', {vaultSecret:true,signal:guard.signal});
+  guard.check();
   if(!/^\d{6}$/.test(code))throw e;
   return r.resolveSignIn(TotpMultiFactorGenerator.assertionForSignIn(hint.uid,code));
  }

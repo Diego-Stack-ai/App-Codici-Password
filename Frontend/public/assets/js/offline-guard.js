@@ -1,9 +1,11 @@
 // Sensitive forms have no offline mode. Invalidation is permanent for this document.
 export function protect(form) {
+ const lifetime=new AbortController();
  const kit=document.querySelector('#kit'), generate=document.querySelector('#generate');
  let invalid=false, committed=false, deadline=0, timer;
  function lock(){
   invalid=true;
+  lifetime.abort();
   clearTimeout(timer);
   for(const field of form.querySelectorAll('input')){
    field.value=''; field.checked=false; field.disabled=true;
@@ -31,6 +33,7 @@ export function protect(form) {
  check();
  return {
   check,
+  signal:lifetime.signal,
   start(){check();deadline=Date.now()+300000;timer=setTimeout(lock,300000)},
   commit(){check();committed=true},
   get locked(){return invalid}

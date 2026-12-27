@@ -1,7 +1,7 @@
 html:has(.recovery),body.recovery{height:auto;overflow-y:auto;margin:0}
 .recovery *{box-sizing:border-box}
-.recovery main{width:100%;max-width:620px;margin:auto;padding:clamp(18px,4vw,36px) 18px calc(42px + env(safe-area-inset-bottom));line-height:1.45;font-size:16px}
-.recovery h1{font-size:clamp(25px,6vw,34px);line-height:1.2;font-weight:700}
+.recovery main{width:100%;max-width:620px;margin:auto;padding:clamp(18px,4vw,36px) 18px calc(42px + env(safe-area-inset-bottom));line-height:1.45;font-size:var(--fs-base)}
+.recovery h1{font-size:var(--fs-xl);line-height:1.2;font-weight:700}
 .recovery p{margin:14px 0}
 #vault-operation,#kit{display:grid;grid-template-columns:minmax(0,1fr);gap:14px;padding:clamp(14px,4vw,24px);border:1px solid var(--rev-border);border-radius:22px;background:var(--rev-surface);margin:18px 0}
 #kit[hidden]{display:none}
